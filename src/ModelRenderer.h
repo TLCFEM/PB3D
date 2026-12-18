@@ -21,6 +21,9 @@
 #include <PlotSetting.h>
 #include <QOpenGLBuffer>
 #include <QOpenGLShaderProgram>
+#include <cstdint>
+#include <memory>
+#include <vector>
 
 class Database;
 
@@ -42,43 +45,85 @@ protected:
     void wheelEvent(QWheelEvent*) override;
 
 private:
-    static const char* vertexSource;
-    static const char* fragmentSource;
+    struct TubeBuffer {
+        QOpenGLBuffer vertices = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+        QOpenGLBuffer indices = QOpenGLBuffer(QOpenGLBuffer::IndexBuffer);
+        int count = 0;
+    };
+
+    struct MeshBuffer {
+        QOpenGLBuffer vertices = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+        int count = 0;
+    };
+
+    struct LabelEntry {
+        int tag = 0;
+        QVector3D position;
+        QString text;
+    };
+
+    static const char* tubeVertexSource;
+    static const char* tubeFragmentSource;
+    static const char* pointVertexSource;
+    static const char* pointFragmentSource;
+    static const char* fillVertexSource;
+    static const char* fillFragmentSource;
 
     Database* model_ptr = nullptr;
 
-    QOpenGLBuffer m_buffer = QOpenGLBuffer(QOpenGLBuffer::Type::VertexBuffer);
-    std::unique_ptr<QOpenGLShaderProgram> m_program = nullptr;
+    TubeBuffer m_grid_tubes;
+    TubeBuffer m_axis_tubes;
+    TubeBuffer m_element_tubes;
+    TubeBuffer m_bc_tubes;
+    TubeBuffer m_load_tubes;
+    MeshBuffer m_bc_fill_mesh;
+    MeshBuffer m_node_points;
+    MeshBuffer m_mass_points;
+
+    std::unique_ptr<QOpenGLShaderProgram> m_tube_program = nullptr;
+    std::unique_ptr<QOpenGLShaderProgram> m_point_program = nullptr;
+    std::unique_ptr<QOpenGLShaderProgram> m_fill_program = nullptr;
+
+    int m_tube_mvp = -1;
+    int m_tube_viewport = -1;
+    int m_tube_width = -1;
+    int m_tube_shaded = -1;
+    int m_tube_fog_range = -1;
+    int m_tube_fog_color = -1;
+    int m_point_mvp = -1;
+    int m_point_fog_range = -1;
+    int m_point_fog_color = -1;
+    int m_fill_mvp = -1;
+    int m_fill_fog_range = -1;
+    int m_fill_fog_color = -1;
 
     QPoint m_last_pos;
-    int m_trans_mat = 0;
-    int m_round_point = 0;
 
+    bool m_cache_valid = false;
+    std::uint64_t m_cached_revision = 0;
+    PlotColor m_cached_color;
+    PlotSwitch m_cached_switch;
+    int m_cached_grid_num = 0;
+    float m_cached_axis = 0.f;
+    float m_cached_grid = 0.f;
+    float m_cached_bc = 0.f;
+    float m_cached_load = 0.f;
+
+    QVector3D m_scene_min;
+    QVector3D m_scene_max;
+    float m_scene_radius = 0.f;
+
+    std::vector<LabelEntry> m_node_labels;
+    std::vector<LabelEntry> m_element_labels;
+
+    bool cacheNeedsRebuild() const;
+    void rebuildCache();
+    void computeBounds(QVector3D&, QVector3D&, float&) const;
     void setPlane();
-
-    void paintAxis();
-    void paintNode();
     void paintLabels();
-    void paintElement();
-    void paintBC();
-    void paintLoad();
-    void paintMass();
 
-    void appendFixX(std::vector<GLfloat>&, const QVector3D&) const;
-    void appendFixY(std::vector<GLfloat>&, const QVector3D&) const;
-    void appendFixZ(std::vector<GLfloat>&, const QVector3D&) const;
-    void appendFixRX(std::vector<GLfloat>&, const QVector3D&) const;
-    void appendFixRY(std::vector<GLfloat>&, const QVector3D&) const;
-    void appendFixRZ(std::vector<GLfloat>&, const QVector3D&) const;
-    void appendFixColor(std::vector<GLfloat>&) const;
-
-    void appendLoadX(std::vector<GLfloat>&, const QVector3D&, float) const;
-    void appendLoadY(std::vector<GLfloat>&, const QVector3D&, float) const;
-    void appendLoadZ(std::vector<GLfloat>&, const QVector3D&, float) const;
-    void appendLoadRX(std::vector<GLfloat>&, const QVector3D&, float);
-    void appendLoadRY(std::vector<GLfloat>&, const QVector3D&, float);
-    void appendLoadRZ(std::vector<GLfloat>&, const QVector3D&, float);
-    void appendLoadColor(std::vector<GLfloat>&) const;
+    void uploadTube(TubeBuffer&, const std::vector<GLfloat>&, const std::vector<GLuint>&);
+    void uploadMesh(MeshBuffer&, const std::vector<GLfloat>&);
 
     bool projectToScreen(const QVector3D&, QPointF&) const;
 };

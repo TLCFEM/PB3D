@@ -18,10 +18,186 @@
 // ReSharper disable CppClangTidyBugproneNarrowingConversions
 #include "ModelRenderer.h"
 #include <Database.h>
+#include <QDebug>
 #include <QMouseEvent>
-#include <QPainterPath>
+#include <QPainter>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+
+const char* ModelRenderer::tubeVertexSource = R"(#version 120
+attribute vec3 a_start;
+attribute vec3 a_end;
+attribute vec3 a_color;
+attribute float a_side;
+attribute float a_along;
+
+uniform mat4 u_mvp;
+uniform vec2 u_viewport;
+uniform float u_width;
+
+varying vec3 v_color;
+varying float v_side;
+varying vec2 v_perp;
+varying float v_depth;
+
+void main() {
+    vec4 clip_start = u_mvp * vec4(a_start, 1.0);
+    vec4 clip_end = u_mvp * vec4(a_end, 1.0);
+
+    // Clip the segment against the near plane before expanding it into a screen-space ribbon.
+    float start_d = clip_start.z + clip_start.w;
+    float end_d = clip_end.z + clip_end.w;
+    if (start_d < 0.0 && end_d < 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        v_color = a_color;
+        v_side = 0.0;
+        v_perp = vec2(1.0, 0.0);
+        v_depth = 0.0;
+        return;
+    }
+    if (start_d < 0.0) clip_start = mix(clip_start, clip_end, start_d / (start_d - end_d));
+    if (end_d < 0.0) clip_end = mix(clip_end, clip_start, end_d / (end_d - start_d));
+
+    vec2 screen_start = (clip_start.xy / clip_start.w) * u_viewport;
+    vec2 screen_end = (clip_end.xy / clip_end.w) * u_viewport;
+
+    vec2 dir = screen_end - screen_start;
+    float len = length(dir);
+    if (len < 1e-4) {
+        dir = vec2(1.0, 0.0);
+    } else {
+        dir /= len;
+    }
+    vec2 perp = vec2(-dir.y, dir.x);
+
+    vec4 clip_pos = mix(clip_start, clip_end, a_along);
+    vec2 offset_ndc = perp * (a_side * u_width * 0.5) * 2.0 / max(u_viewport, vec2(1.0));
+    clip_pos.xy += offset_ndc * clip_pos.w;
+
+    gl_Position = clip_pos;
+    v_color = a_color;
+    v_side = a_side;
+    v_perp = perp;
+    v_depth = clip_pos.w;
+}
+)";
+
+const char* ModelRenderer::tubeFragmentSource = R"(#version 120
+uniform float u_shaded;
+uniform vec2 u_fog_range;
+uniform vec3 u_fog_color;
+
+varying vec3 v_color;
+varying float v_side;
+varying vec2 v_perp;
+varying float v_depth;
+
+void main() {
+    float side = clamp(v_side, -1.0, 1.0);
+    float edge = 1.0 - smoothstep(0.80, 1.0, abs(side));
+    if (edge <= 0.001) discard;
+
+    vec3 color = v_color;
+    if (u_shaded > 0.5) {
+        float z = sqrt(max(0.0, 1.0 - side * side));
+        vec3 normal = normalize(vec3(v_perp * side, z));
+        vec3 light = normalize(vec3(-0.45, 0.60, 0.75));
+        vec3 half_vec = normalize(light + vec3(0.0, 0.0, 1.0));
+        float diffuse = max(dot(normal, light), 0.0);
+        float specular = pow(max(dot(normal, half_vec), 0.0), 36.0);
+        color = v_color * (0.34 + 0.78 * diffuse) + vec3(1.0) * (0.55 * specular);
+    }
+
+    float fog = clamp((v_depth - u_fog_range.x) / max(u_fog_range.y - u_fog_range.x, 1e-4), 0.0, 1.0);
+    fog = fog * fog * 0.55;
+    color = mix(color, u_fog_color, fog);
+
+    gl_FragColor = vec4(color, edge);
+}
+)";
+
+const char* ModelRenderer::pointVertexSource = R"(#version 120
+attribute vec3 a_position;
+attribute vec3 a_color;
+
+uniform mat4 u_mvp;
+
+varying vec3 v_color;
+varying float v_depth;
+
+void main() {
+    vec4 clip = u_mvp * vec4(a_position, 1.0);
+    gl_Position = clip;
+    v_color = a_color;
+    v_depth = clip.w;
+}
+)";
+
+const char* ModelRenderer::pointFragmentSource = R"(#version 120
+uniform vec2 u_fog_range;
+uniform vec3 u_fog_color;
+
+varying vec3 v_color;
+varying float v_depth;
+
+void main() {
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    p.y = -p.y;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    float z = sqrt(max(0.0, 1.0 - r * r));
+    vec3 normal = normalize(vec3(p, z));
+    vec3 light = normalize(vec3(-0.45, 0.60, 0.75));
+    vec3 half_vec = normalize(light + vec3(0.0, 0.0, 1.0));
+    float diffuse = max(dot(normal, light), 0.0);
+    float specular = pow(max(dot(normal, half_vec), 0.0), 42.0);
+    float rim = pow(1.0 - z, 2.5);
+
+    vec3 color = v_color * (0.30 + 0.85 * diffuse + 0.25 * rim) + vec3(1.0) * (0.75 * specular);
+
+    float fog = clamp((v_depth - u_fog_range.x) / max(u_fog_range.y - u_fog_range.x, 1e-4), 0.0, 1.0);
+    fog = fog * fog * 0.55;
+    color = mix(color, u_fog_color, fog);
+
+    float alpha = 1.0 - smoothstep(0.84, 1.0, r);
+    gl_FragColor = vec4(color, alpha);
+}
+)";
+
+const char* ModelRenderer::fillVertexSource = R"(#version 120
+attribute vec3 a_position;
+attribute vec3 a_color;
+
+uniform mat4 u_mvp;
+
+varying vec3 v_color;
+varying float v_depth;
+
+void main() {
+    vec4 clip = u_mvp * vec4(a_position, 1.0);
+    gl_Position = clip;
+    v_color = a_color;
+    v_depth = clip.w;
+}
+)";
+
+const char* ModelRenderer::fillFragmentSource = R"(#version 120
+uniform vec2 u_fog_range;
+uniform vec3 u_fog_color;
+
+varying vec3 v_color;
+varying float v_depth;
+
+void main() {
+    float fog = clamp((v_depth - u_fog_range.x) / max(u_fog_range.y - u_fog_range.x, 1e-4), 0.0, 1.0);
+    fog = fog * fog * 0.55;
+    vec3 color = mix(v_color, u_fog_color, fog);
+    gl_FragColor = vec4(color, 0.62);
+}
+)";
 
 bool ModelRenderer::projectToScreen(const QVector3D& position, QPointF& screen_pos) const {
     const auto clip_pos = current_trans * QVector4D(position.x(), position.y(), position.z(), 1.);
@@ -39,354 +215,639 @@ bool ModelRenderer::projectToScreen(const QVector3D& position, QPointF& screen_p
     return true;
 }
 
-const char* ModelRenderer::vertexSource =
-    "#version 120\n"
-    "attribute vec3 position;\n"
-    "attribute vec3 i_color;\n"
-    "varying vec3 m_color;\n"
-    "uniform mat4 trans_mat;\n"
-    "void main(){\n"
-    "    gl_Position = trans_mat * vec4(position, 1.0);\n"
-    "    m_color = i_color;\n"
-    "}\n";
+void ModelRenderer::setModel(Database* ptr) {
+    model_ptr = ptr;
+    m_cache_valid = false;
+}
 
-const char* ModelRenderer::fragmentSource =
-    "#version 120\n"
-    "varying vec3 m_color;\n"
-    "uniform int round_point;\n"
-    "void main(){\n"
-    "    if(round_point == 1){\n"
-    "        vec2 p = gl_PointCoord * 2.0 - 1.0;\n"
-    "        float d = length(p);\n"
-    "        if(d > 1.0) discard;\n"
-    "        gl_FragColor = vec4(m_color, 1.0 - smoothstep(0.82, 1.0, d));\n"
-    "    } else {\n"
-    "        gl_FragColor = vec4(m_color, 1.0);\n"
-    "    }\n"
-    "}\n";
+void ModelRenderer::computeBounds(QVector3D& min_pos, QVector3D& max_pos, float& radius) const {
+    min_pos = QVector3D(std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
+    max_pos = QVector3D(std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest());
+    radius = 0.f;
 
-void ModelRenderer::setModel(Database* ptr) { model_ptr = ptr; }
+    if(!model_ptr) return;
+
+    const auto& node_pool = model_ptr->getNodePool();
+    if(node_pool.empty()) {
+        min_pos = max_pos = QVector3D(0.f, 0.f, 0.f);
+        return;
+    }
+
+    for(const auto& [fst, snd] : node_pool) {
+        min_pos.setX(std::min(min_pos.x(), snd.position.x()));
+        min_pos.setY(std::min(min_pos.y(), snd.position.y()));
+        min_pos.setZ(std::min(min_pos.z(), snd.position.z()));
+        max_pos.setX(std::max(max_pos.x(), snd.position.x()));
+        max_pos.setY(std::max(max_pos.y(), snd.position.y()));
+        max_pos.setZ(std::max(max_pos.z(), snd.position.z()));
+    }
+
+    radius = .5f * (max_pos - min_pos).length();
+}
 
 void ModelRenderer::resetView() {
     View = PlotView();
 
     if(!model_ptr || model_ptr->getNodePool().empty()) {
-        repaint();
+        update();
         return;
     }
 
-    const auto& node_pool = model_ptr->getNodePool();
+    QVector3D min_pos;
+    QVector3D max_pos;
+    float bounds_radius = 0.f;
+    computeBounds(min_pos, max_pos, bounds_radius);
 
-    if(!node_pool.empty()) {
-        QVector3D min_pos(std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
-        QVector3D max_pos(std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest());
+    const auto center = .5f * (min_pos + max_pos);
+    const auto radius = std::max(bounds_radius, 1E-3f);
 
-        for(const auto& [fst, snd] : node_pool) {
-            min_pos.setX(std::min(min_pos.x(), snd.position.x()));
-            min_pos.setY(std::min(min_pos.y(), snd.position.y()));
-            min_pos.setZ(std::min(min_pos.z(), snd.position.z()));
-            max_pos.setX(std::max(max_pos.x(), snd.position.x()));
-            max_pos.setY(std::max(max_pos.y(), snd.position.y()));
-            max_pos.setZ(std::max(max_pos.z(), snd.position.z()));
-        }
+    const auto vfov = std::max(static_cast<float>(View.FOV), 1.f) * 3.14159265358979323846f / 180.f;
+    const auto aspect = height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.f;
+    const auto hfov = 2.f * std::atan(std::tan(vfov * .5f) * aspect);
+    const auto dist = 1.15f * std::max(radius / std::tan(vfov * .5f), radius / std::tan(hfov * .5f));
 
-        const auto center = .5f * (min_pos + max_pos);
-        const auto radius = std::max(.5f * (max_pos - min_pos).length(), 1E-3f);
+    View.XT = center.x();
+    View.YT = center.y();
+    View.ZC = center.z();
+    View.ZT = -dist;
 
-        const auto vfov = std::max(static_cast<float>(View.FOV), 1.f) * 3.14159265358979323846f / 180.f;
-        const auto aspect = height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.f;
-        const auto hfov = 2.f * std::atan(std::tan(vfov * .5f) * aspect);
-        const auto dist = 1.15f * std::max(radius / std::tan(vfov * .5f), radius / std::tan(hfov * .5f));
-
-        View.XT = center.x();
-        View.YT = center.y();
-        View.ZC = center.z();
-        View.ZT = -dist;
-    }
-
-    repaint();
+    update();
 }
 
-void ModelRenderer::initializeGL() {
-    initializeOpenGLFunctions();
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_LINE_SMOOTH);
-    glHint(GL_LINE_SMOOTH_HINT, GL_NICEST);
-#ifdef GL_POINT_SPRITE
-    glEnable(GL_POINT_SPRITE);
-#endif
+bool ModelRenderer::cacheNeedsRebuild() const {
+    if(!m_cache_valid || !model_ptr) return true;
+    if(m_cached_revision != model_ptr->getRevision()) return true;
 
-    m_program = std::make_unique<QOpenGLShaderProgram>();
-    m_program->addShaderFromSourceCode(QOpenGLShader::Vertex, vertexSource);
-    m_program->addShaderFromSourceCode(QOpenGLShader::Fragment, fragmentSource);
-    m_program->bindAttributeLocation("position", 0);
-    m_program->bindAttributeLocation("i_color", 1);
-    m_program->link();
-    m_program->bind();
+    const auto& c = Color;
+    const auto& oc = m_cached_color;
+    if(!(c.BG == oc.BG && c.NODE == oc.NODE && c.MASS == oc.MASS && c.FRAME == oc.FRAME &&
+         c.HL == oc.HL && c.GRID == oc.GRID && c.BC == oc.BC && c.LOAD == oc.LOAD &&
+         c.BRACE == oc.BRACE && c.WALL == oc.WALL))
+        return true;
 
-    m_trans_mat = m_program->uniformLocation("trans_mat");
-    m_round_point = m_program->uniformLocation("round_point");
+    // These switches change which element geometry and labels are generated.
+    const auto& s = Switch;
+    const auto& os = m_cached_switch;
+    if(s.FRAME != os.FRAME || s.BRACE != os.BRACE || s.WALL != os.WALL) return true;
 
-    m_program->release();
-
-    m_buffer.create();
+    return m_cached_grid_num != Size.GRID_NUM || m_cached_axis != Size.AXIS || m_cached_grid != Size.GRID ||
+           m_cached_bc != Size.BC || m_cached_load != Size.LOAD;
 }
 
-void ModelRenderer::paintGL() {
-    glClearColor(Color.BG.redF(), Color.BG.greenF(), Color.BG.blueF(), 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+void ModelRenderer::uploadTube(TubeBuffer& buffer, const std::vector<GLfloat>& verts, const std::vector<GLuint>& indices) {
+    buffer.count = static_cast<int>(indices.size());
+    if(indices.empty()) return;
 
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_LINE_SMOOTH);
+    buffer.vertices.bind();
+    buffer.vertices.allocate(verts.data(), static_cast<int>(verts.size() * sizeof(GLfloat)));
+    buffer.vertices.release();
 
-    setPlane();
-
-    m_program->bind();
-    m_program->setUniformValue(m_trans_mat, current_trans = getTransformation());
-    m_program->setUniformValue(m_round_point, 0);
-
-    glLineWidth(1);
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-
-    if(Switch.AXIS) paintAxis();
-
-    glLineWidth(Size.LINE_WIDTH);
-
-    paintElement();
-    if(Switch.BC) paintBC();
-    if(Switch.LOAD) paintLoad();
-
-    glPointSize(Size.PT);
-    m_program->setUniformValue(m_round_point, 1);
-    paintNode();
-    paintMass();
-
-    m_program->setUniformValue(m_round_point, 0);
-    m_program->release();
-
-    if(Switch.AXIS || Switch.NODE_LABEL || Switch.ELEMENT_LABEL) paintLabels();
+    buffer.indices.bind();
+    buffer.indices.allocate(indices.data(), static_cast<int>(indices.size() * sizeof(GLuint)));
+    buffer.indices.release();
 }
 
-void ModelRenderer::paintAxis() {
-    const auto color = Color.GRID;
+void ModelRenderer::uploadMesh(MeshBuffer& buffer, const std::vector<GLfloat>& verts) {
+    buffer.count = static_cast<int>(verts.size() / 6);
+    if(buffer.count == 0) return;
 
-    if(Switch.GRID && Size.GRID_NUM > 0 && Size.GRID > 0.f) {
+    buffer.vertices.bind();
+    buffer.vertices.allocate(verts.data(), static_cast<int>(verts.size() * sizeof(GLfloat)));
+    buffer.vertices.release();
+}
+
+void ModelRenderer::rebuildCache() {
+    computeBounds(m_scene_min, m_scene_max, m_scene_radius);
+
+    std::vector<GLfloat> grid_verts, axis_verts, element_verts, bc_verts, load_verts;
+    std::vector<GLuint> grid_idx, axis_idx, element_idx, bc_idx, load_idx;
+    std::vector<GLfloat> bc_fill_verts, node_verts, mass_verts;
+
+    const auto append_tube = [](std::vector<GLfloat>& verts, std::vector<GLuint>& indices, const QVector3D& a, const QVector3D& b, const QColor& color, const float brightness = 1.f) {
+        if((b - a).lengthSquared() < static_cast<float>(1E-12)) return;
+
+        const auto base = static_cast<GLuint>(verts.size() / 11);
+        const auto r = static_cast<float>(color.redF()) * brightness;
+        const auto g = static_cast<float>(color.greenF()) * brightness;
+        const auto bl = static_cast<float>(color.blueF()) * brightness;
+
+        const auto push = [&](const float side, const float along) {
+            verts.emplace_back(a.x());
+            verts.emplace_back(a.y());
+            verts.emplace_back(a.z());
+            verts.emplace_back(b.x());
+            verts.emplace_back(b.y());
+            verts.emplace_back(b.z());
+            verts.emplace_back(r);
+            verts.emplace_back(g);
+            verts.emplace_back(bl);
+            verts.emplace_back(side);
+            verts.emplace_back(along);
+        };
+
+        push(-1.f, 0.f);
+        push(1.f, 0.f);
+        push(-1.f, 1.f);
+        push(1.f, 1.f);
+
+        indices.emplace_back(base);
+        indices.emplace_back(base + 1);
+        indices.emplace_back(base + 2);
+        indices.emplace_back(base + 2);
+        indices.emplace_back(base + 1);
+        indices.emplace_back(base + 3);
+    };
+
+    // Ground grid
+    if(Size.GRID_NUM > 0 && Size.GRID > 0.f) {
         const auto limit = Size.GRID_NUM / 2;
         const auto bound = static_cast<float>(limit) * Size.GRID;
-
-        std::vector<GLfloat> grid_data;
-        grid_data.reserve(static_cast<std::size_t>(2 * limit + 1) * 24ull);
-
-        const auto append_grid_point = [&](const float x, const float y) {
-            grid_data.emplace_back(x);
-            grid_data.emplace_back(y);
-            grid_data.emplace_back(0.f);
-            grid_data.emplace_back(color.redF());
-            grid_data.emplace_back(color.greenF());
-            grid_data.emplace_back(color.blueF());
-        };
+        const auto lines = static_cast<std::size_t>(2 * limit + 1);
+        grid_verts.reserve(lines * 2 * 4 * 11);
+        grid_idx.reserve(lines * 2 * 6);
 
         for(auto I = -limit; I <= limit; ++I) {
             const auto edge = static_cast<float>(I) * Size.GRID;
-            append_grid_point(edge, -bound);
-            append_grid_point(edge, bound);
-            append_grid_point(-bound, edge);
-            append_grid_point(bound, edge);
-        }
-
-        m_buffer.bind();
-        m_buffer.allocate(grid_data.data(), sizeof(GLfloat) * static_cast<int>(grid_data.size()));
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), nullptr);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
-        glLineWidth(1);
-        glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(grid_data.size() / 6));
-        m_buffer.release();
-    }
-
-    const auto axis = std::max(Size.AXIS, 1.f);
-
-    std::vector<GLfloat> axis_data;
-    axis_data.reserve(36);
-
-    const auto append_axis_point = [&](const float x, const float y, const float z, const QColor& c) {
-        axis_data.emplace_back(x);
-        axis_data.emplace_back(y);
-        axis_data.emplace_back(z);
-        axis_data.emplace_back(c.redF());
-        axis_data.emplace_back(c.greenF());
-        axis_data.emplace_back(c.blueF());
-    };
-
-    const QColor x_color(219, 68, 62);
-    const QColor y_color(52, 168, 83);
-    const QColor z_color(59, 130, 246);
-
-    append_axis_point(-axis, 0.f, 0.f, x_color);
-    append_axis_point(axis, 0.f, 0.f, x_color);
-    append_axis_point(0.f, -axis, 0.f, y_color);
-    append_axis_point(0.f, axis, 0.f, y_color);
-    append_axis_point(0.f, 0.f, -axis, z_color);
-    append_axis_point(0.f, 0.f, axis, z_color);
-
-    m_buffer.bind();
-    m_buffer.allocate(axis_data.data(), sizeof(GLfloat) * static_cast<int>(axis_data.size()));
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), nullptr);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
-    glLineWidth(1.5f);
-    glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(axis_data.size() / 6));
-    m_buffer.release();
-}
-
-void ModelRenderer::paintNode() {
-    std::vector<GLfloat> node_data;
-
-    const auto& node_pool = model_ptr->getNodePool();
-
-    node_data.reserve(6 * node_pool.size());
-
-    for(auto& [fst, snd] : node_pool) {
-        node_data.emplace_back(snd.position.x());
-        node_data.emplace_back(snd.position.y());
-        node_data.emplace_back(snd.position.z());
-        if(snd.highlighted) {
-            node_data.emplace_back(Color.HL.redF());
-            node_data.emplace_back(Color.HL.greenF());
-            node_data.emplace_back(Color.HL.blueF());
-        }
-        else {
-            node_data.emplace_back(Color.NODE.redF());
-            node_data.emplace_back(Color.NODE.greenF());
-            node_data.emplace_back(Color.NODE.blueF());
+            append_tube(grid_verts, grid_idx, QVector3D(edge, -bound, 0.f), QVector3D(edge, bound, 0.f), Color.GRID, .95f);
+            append_tube(grid_verts, grid_idx, QVector3D(-bound, edge, 0.f), QVector3D(bound, edge, 0.f), Color.GRID, .95f);
         }
     }
 
-    m_buffer.bind();
-
-    m_buffer.allocate(node_data.data(), sizeof(GLfloat) * static_cast<int>(node_data.size()));
-
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), nullptr);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
-
-    glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(node_pool.size()));
-
-    m_buffer.release();
-}
-
-void ModelRenderer::paintElement() {
-    std::vector<GLfloat> element_data;
-
-    auto ele_color = [&](const Database::Element& snd) {
-        if(snd.highlighted) {
-            element_data.emplace_back(Color.HL.redF());
-            element_data.emplace_back(Color.HL.greenF());
-            element_data.emplace_back(Color.HL.blueF());
-        }
-        else if(snd.type == Database::Element::Type::Frame) {
-            element_data.emplace_back(Color.FRAME.redF());
-            element_data.emplace_back(Color.FRAME.greenF());
-            element_data.emplace_back(Color.FRAME.blueF());
-        }
-        else if(snd.type == Database::Element::Type::Wall) {
-            element_data.emplace_back(Color.WALL.redF());
-            element_data.emplace_back(Color.WALL.greenF());
-            element_data.emplace_back(Color.WALL.blueF());
-        }
-        else {
-            element_data.emplace_back(Color.BRACE.redF());
-            element_data.emplace_back(Color.BRACE.greenF());
-            element_data.emplace_back(Color.BRACE.blueF());
-        }
-    };
+    // Coordinate axes
+    {
+        const auto axis = std::max(Size.AXIS, 1.f);
+        append_tube(axis_verts, axis_idx, QVector3D(-axis, 0.f, 0.f), QVector3D(axis, 0.f, 0.f), QColor(219, 68, 62));
+        append_tube(axis_verts, axis_idx, QVector3D(0.f, -axis, 0.f), QVector3D(0.f, axis, 0.f), QColor(52, 168, 83));
+        append_tube(axis_verts, axis_idx, QVector3D(0.f, 0.f, -axis), QVector3D(0.f, 0.f, axis), QColor(59, 130, 246));
+    }
 
     const auto& node_pool = model_ptr->getNodePool();
     const auto& element_pool = model_ptr->getElementPool();
 
-    element_data.reserve(12 * element_pool.size());
+    // Elements
+    element_verts.reserve(element_pool.size() * 44);
+    element_idx.reserve(element_pool.size() * 6);
+
+    for(const auto& [fst, snd] : element_pool) {
+        if(snd.type == Database::Element::Type::Wall && !Switch.WALL) continue;
+        if(snd.type == Database::Element::Type::Frame && !Switch.FRAME) continue;
+        if(snd.type == Database::Element::Type::Brace && !Switch.BRACE) continue;
+        if(snd.encoding.size() < 2) continue;
+
+        const auto it_a = node_pool.find(snd.encoding.at(0));
+        const auto it_b = node_pool.find(snd.encoding.at(1));
+        if(it_a == node_pool.end() || it_b == node_pool.end()) continue;
+
+        QColor color = Color.FRAME;
+        if(snd.highlighted)
+            color = Color.HL;
+        else if(snd.type == Database::Element::Type::Wall)
+            color = Color.WALL;
+        else if(snd.type == Database::Element::Type::Brace)
+            color = Color.BRACE;
+
+        append_tube(element_verts, element_idx, it_a->second.position, it_b->second.position, color);
+    }
+
+    // Boundary conditions
+    const auto add_bc_loop = [&](const std::array<QVector3D, 4>& c) {
+        for(auto I = 0; I < 4; ++I) append_tube(bc_verts, bc_idx, c.at(I), c.at((I + 1) % 4), Color.BC);
+    };
+    const auto add_bc_fill = [&](const std::array<QVector3D, 4>& c) {
+        const auto push = [&](const QVector3D& p, const float shade) {
+            bc_fill_verts.emplace_back(p.x());
+            bc_fill_verts.emplace_back(p.y());
+            bc_fill_verts.emplace_back(p.z());
+            bc_fill_verts.emplace_back(static_cast<float>(Color.BC.redF()) * shade);
+            bc_fill_verts.emplace_back(static_cast<float>(Color.BC.greenF()) * shade);
+            bc_fill_verts.emplace_back(static_cast<float>(Color.BC.blueF()) * shade);
+        };
+        push(c.at(0), 1.08f);
+        push(c.at(1), 1.04f);
+        push(c.at(2), .90f);
+        push(c.at(2), .90f);
+        push(c.at(3), .94f);
+        push(c.at(0), 1.08f);
+    };
+
+    const auto& bc_size = Size.BC;
+    for(const auto& [fst, snd] : node_pool) {
+        const auto& f = snd.fixity;
+        const auto& p = snd.position;
+        const auto x = p.x();
+        const auto y = p.y();
+        const auto z = p.z();
+
+        const std::array<QVector3D, 4> fix_x = {QVector3D(x, y - bc_size, z - bc_size), QVector3D(x, y + bc_size, z - bc_size), QVector3D(x, y + bc_size, z + bc_size), QVector3D(x, y - bc_size, z + bc_size)};
+        const std::array<QVector3D, 4> fix_y = {QVector3D(x - bc_size, y, z - bc_size), QVector3D(x + bc_size, y, z - bc_size), QVector3D(x + bc_size, y, z + bc_size), QVector3D(x - bc_size, y, z + bc_size)};
+        const std::array<QVector3D, 4> fix_z = {QVector3D(x - bc_size, y - bc_size, z), QVector3D(x - bc_size, y + bc_size, z), QVector3D(x + bc_size, y + bc_size, z), QVector3D(x + bc_size, y - bc_size, z)};
+        const std::array<QVector3D, 4> fix_rx = {QVector3D(x, y - bc_size, z), QVector3D(x, y, z + bc_size), QVector3D(x, y + bc_size, z), QVector3D(x, y, z - bc_size)};
+        const std::array<QVector3D, 4> fix_ry = {QVector3D(x - bc_size, y, z), QVector3D(x, y, z + bc_size), QVector3D(x + bc_size, y, z), QVector3D(x, y, z - bc_size)};
+        const std::array<QVector3D, 4> fix_rz = {QVector3D(x - bc_size, y, z), QVector3D(x, y + bc_size, z), QVector3D(x + bc_size, y, z), QVector3D(x, y - bc_size, z)};
+
+        if(f.at(0) && f.at(3)) {
+            add_bc_fill(fix_x);
+            add_bc_loop(fix_x);
+        }
+        else if(f.at(0))
+            add_bc_loop(fix_x);
+        else if(f.at(3))
+            add_bc_loop(fix_rx);
+
+        if(f.at(1) && f.at(4)) {
+            add_bc_fill(fix_y);
+            add_bc_loop(fix_y);
+        }
+        else if(f.at(1))
+            add_bc_loop(fix_y);
+        else if(f.at(4))
+            add_bc_loop(fix_ry);
+
+        if(f.at(2) && f.at(5)) {
+            add_bc_fill(fix_z);
+            add_bc_loop(fix_z);
+        }
+        else if(f.at(2))
+            add_bc_loop(fix_z);
+        else if(f.at(5))
+            add_bc_loop(fix_rz);
+    }
+
+    // Loads
+    const auto add_load_path = [&](const std::array<QVector3D, 8>& pts) {
+        for(auto I = 0; I < 7; ++I) append_tube(load_verts, load_idx, pts.at(I), pts.at(I + 1), Color.LOAD);
+    };
+
+    const auto& load_size = Size.LOAD;
+    for(const auto& [fst, snd] : node_pool) {
+        const auto& p = snd.position;
+        const auto x = p.x();
+        const auto y = p.y();
+        const auto z = p.z();
+
+        if(snd.load.at(0) != 0.f) {
+            const auto size = snd.load.at(0) > 0.f ? -load_size : load_size;
+            const auto size_2 = 2 * size;
+            const auto size_6 = 6 * size;
+            add_load_path({QVector3D(x + size_6, y, z), QVector3D(x, y, z), QVector3D(x + size_2, y + size, z), QVector3D(x + size_2, y - size, z), QVector3D(x, y, z), QVector3D(x + size_2, y, z + size), QVector3D(x + size_2, y, z - size), QVector3D(x, y, z)});
+        }
+        if(snd.load.at(1) != 0.f) {
+            const auto size = snd.load.at(1) > 0.f ? -load_size : load_size;
+            const auto size_2 = 2 * size;
+            const auto size_6 = 6 * size;
+            add_load_path({QVector3D(x, y + size_6, z), QVector3D(x, y, z), QVector3D(x + size, y + size_2, z), QVector3D(x - size, y + size_2, z), QVector3D(x, y, z), QVector3D(x, y + size_2, z + size), QVector3D(x, y + size_2, z - size), QVector3D(x, y, z)});
+        }
+        if(snd.load.at(2) != 0.f) {
+            const auto size = snd.load.at(2) > 0.f ? -load_size : load_size;
+            const auto size_2 = 2 * size;
+            const auto size_6 = 6 * size;
+            add_load_path({QVector3D(x, y, z + size_6), QVector3D(x, y, z), QVector3D(x, y + size, z + size_2), QVector3D(x, y - size, z + size_2), QVector3D(x, y, z), QVector3D(x + size, y, z + size_2), QVector3D(x - size, y, z + size_2), QVector3D(x, y, z)});
+        }
+    }
+
+    // Nodes and masses
+    node_verts.reserve(node_pool.size() * 6);
+    mass_verts.reserve(node_pool.size() * 6);
+    m_node_labels.clear();
+    m_node_labels.reserve(node_pool.size());
+
+    for(const auto& [fst, snd] : node_pool) {
+        const auto& c = snd.highlighted ? Color.HL : Color.NODE;
+        node_verts.emplace_back(snd.position.x());
+        node_verts.emplace_back(snd.position.y());
+        node_verts.emplace_back(snd.position.z());
+        node_verts.emplace_back(c.redF());
+        node_verts.emplace_back(c.greenF());
+        node_verts.emplace_back(c.blueF());
+
+        if(snd.mass > 0.) {
+            mass_verts.emplace_back(snd.position.x());
+            mass_verts.emplace_back(snd.position.y());
+            mass_verts.emplace_back(snd.position.z());
+            mass_verts.emplace_back(Color.MASS.redF());
+            mass_verts.emplace_back(Color.MASS.greenF());
+            mass_verts.emplace_back(Color.MASS.blueF());
+        }
+
+        m_node_labels.push_back({fst, snd.position, QString::number(fst)});
+    }
+    std::sort(m_node_labels.begin(), m_node_labels.end(), [](const LabelEntry& a, const LabelEntry& b) { return a.tag < b.tag; });
+
+    // Element labels
+    m_element_labels.clear();
+    m_element_labels.reserve(element_pool.size());
 
     for(const auto& [fst, snd] : element_pool) {
         if(snd.type == Database::Element::Type::Wall && !Switch.WALL) continue;
         if(snd.type == Database::Element::Type::Frame && !Switch.FRAME) continue;
         if(snd.type == Database::Element::Type::Brace && !Switch.BRACE) continue;
 
-        element_data.emplace_back(node_pool.at(snd.encoding.at(0)).position.x());
-        element_data.emplace_back(node_pool.at(snd.encoding.at(0)).position.y());
-        element_data.emplace_back(node_pool.at(snd.encoding.at(0)).position.z());
-        ele_color(snd);
-        element_data.emplace_back(node_pool.at(snd.encoding.at(1)).position.x());
-        element_data.emplace_back(node_pool.at(snd.encoding.at(1)).position.y());
-        element_data.emplace_back(node_pool.at(snd.encoding.at(1)).position.z());
-        ele_color(snd);
+        QVector3D position(0.f, 0.f, 0.f);
+        auto counter = 0.f;
+        for(const auto I : snd.encoding) {
+            const auto it = node_pool.find(I);
+            if(it == node_pool.end()) continue;
+            position += it->second.position;
+            counter += 1.f;
+        }
+        if(counter > 0.f) m_element_labels.push_back({fst, position / counter, QString::number(fst)});
+    }
+    std::sort(m_element_labels.begin(), m_element_labels.end(), [](const LabelEntry& a, const LabelEntry& b) { return a.tag < b.tag; });
+
+    uploadTube(m_grid_tubes, grid_verts, grid_idx);
+    uploadTube(m_axis_tubes, axis_verts, axis_idx);
+    uploadTube(m_element_tubes, element_verts, element_idx);
+    uploadTube(m_bc_tubes, bc_verts, bc_idx);
+    uploadTube(m_load_tubes, load_verts, load_idx);
+    uploadMesh(m_bc_fill_mesh, bc_fill_verts);
+    uploadMesh(m_node_points, node_verts);
+    uploadMesh(m_mass_points, mass_verts);
+
+    m_cached_revision = model_ptr->getRevision();
+    m_cached_color = Color;
+    m_cached_switch = Switch;
+    m_cached_grid_num = Size.GRID_NUM;
+    m_cached_axis = Size.AXIS;
+    m_cached_grid = Size.GRID;
+    m_cached_bc = Size.BC;
+    m_cached_load = Size.LOAD;
+    m_cache_valid = true;
+}
+
+void ModelRenderer::initializeGL() {
+    initializeOpenGLFunctions();
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+#ifdef GL_POINT_SPRITE
+    glEnable(GL_POINT_SPRITE);
+#endif
+
+    const auto make_program = [](const char* vs, const char* fs) {
+        auto program = std::make_unique<QOpenGLShaderProgram>();
+        if(!program->addShaderFromSourceCode(QOpenGLShader::Vertex, vs)) qWarning() << program->log();
+        if(!program->addShaderFromSourceCode(QOpenGLShader::Fragment, fs)) qWarning() << program->log();
+        return program;
+    };
+
+    m_tube_program = make_program(tubeVertexSource, tubeFragmentSource);
+    m_tube_program->bindAttributeLocation("a_start", 0);
+    m_tube_program->bindAttributeLocation("a_end", 1);
+    m_tube_program->bindAttributeLocation("a_color", 2);
+    m_tube_program->bindAttributeLocation("a_side", 3);
+    m_tube_program->bindAttributeLocation("a_along", 4);
+    if(!m_tube_program->link()) qWarning() << m_tube_program->log();
+
+    m_point_program = make_program(pointVertexSource, pointFragmentSource);
+    m_point_program->bindAttributeLocation("a_position", 0);
+    m_point_program->bindAttributeLocation("a_color", 1);
+    if(!m_point_program->link()) qWarning() << m_point_program->log();
+
+    m_fill_program = make_program(fillVertexSource, fillFragmentSource);
+    m_fill_program->bindAttributeLocation("a_position", 0);
+    m_fill_program->bindAttributeLocation("a_color", 1);
+    if(!m_fill_program->link()) qWarning() << m_fill_program->log();
+
+    m_tube_mvp = m_tube_program->uniformLocation("u_mvp");
+    m_tube_viewport = m_tube_program->uniformLocation("u_viewport");
+    m_tube_width = m_tube_program->uniformLocation("u_width");
+    m_tube_shaded = m_tube_program->uniformLocation("u_shaded");
+    m_tube_fog_range = m_tube_program->uniformLocation("u_fog_range");
+    m_tube_fog_color = m_tube_program->uniformLocation("u_fog_color");
+
+    m_point_mvp = m_point_program->uniformLocation("u_mvp");
+    m_point_fog_range = m_point_program->uniformLocation("u_fog_range");
+    m_point_fog_color = m_point_program->uniformLocation("u_fog_color");
+
+    m_fill_mvp = m_fill_program->uniformLocation("u_mvp");
+    m_fill_fog_range = m_fill_program->uniformLocation("u_fog_range");
+    m_fill_fog_color = m_fill_program->uniformLocation("u_fog_color");
+
+    const auto init_tube = [](TubeBuffer& b) {
+        b.vertices.create();
+        b.vertices.setUsagePattern(QOpenGLBuffer::StaticDraw);
+        b.indices.create();
+        b.indices.setUsagePattern(QOpenGLBuffer::StaticDraw);
+    };
+    const auto init_mesh = [](MeshBuffer& b) {
+        b.vertices.create();
+        b.vertices.setUsagePattern(QOpenGLBuffer::StaticDraw);
+    };
+
+    init_tube(m_grid_tubes);
+    init_tube(m_axis_tubes);
+    init_tube(m_element_tubes);
+    init_tube(m_bc_tubes);
+    init_tube(m_load_tubes);
+    init_mesh(m_bc_fill_mesh);
+    init_mesh(m_node_points);
+    init_mesh(m_mass_points);
+}
+
+void ModelRenderer::paintGL() {
+    glClearColor(Color.BG.redF(), Color.BG.greenF(), Color.BG.blueF(), 1.f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    if(!model_ptr) return;
+
+    if(cacheNeedsRebuild()) rebuildCache();
+
+    setPlane();
+    current_trans = getTransformation();
+
+    GLint viewport[4] = {0, 0, 1, 1};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    const auto viewport_w = static_cast<float>(std::max(1, viewport[2]));
+    const auto viewport_h = static_cast<float>(std::max(1, viewport[3]));
+    const auto dpr = static_cast<float>(devicePixelRatioF());
+    const auto scale = std::max(dpr, .5f);
+    const auto dist = std::max(std::fabs(View.ZT), 1E-3f);
+    const auto radius = std::max(m_scene_radius, 1E-3f);
+    const auto fog_near = static_cast<float>(std::max(0.f, dist - radius * .9f));
+    const auto fog_far = static_cast<float>(std::max(fog_near + .1f, dist + radius * 1.1f));
+    const QVector3D fog_color(static_cast<float>(Color.BG.redF()), static_cast<float>(Color.BG.greenF()), static_cast<float>(Color.BG.blueF()));
+    const QVector2D fog_range(fog_near, fog_far);
+    const QVector2D viewport_size(viewport_w, viewport_h);
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_CULL_FACE);
+#ifdef GL_POINT_SPRITE
+    glEnable(GL_POINT_SPRITE);
+#endif
+
+    const auto draw_tube_buffer = [&](TubeBuffer& buffer, const float width_px, const bool shaded) {
+        if(buffer.count <= 0) return;
+
+        m_tube_program->setUniformValue(m_tube_width, width_px);
+        m_tube_program->setUniformValue(m_tube_shaded, shaded ? 1.f : 0.f);
+
+        buffer.vertices.bind();
+        buffer.indices.bind();
+
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(2);
+        glEnableVertexAttribArray(3);
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(GLfloat), reinterpret_cast<void*>(0));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 11 * sizeof(GLfloat), reinterpret_cast<void*>(6 * sizeof(GLfloat)));
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 11 * sizeof(GLfloat), reinterpret_cast<void*>(9 * sizeof(GLfloat)));
+        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, 11 * sizeof(GLfloat), reinterpret_cast<void*>(10 * sizeof(GLfloat)));
+
+        glDrawElements(GL_TRIANGLES, buffer.count, GL_UNSIGNED_INT, nullptr);
+
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        glDisableVertexAttribArray(2);
+        glDisableVertexAttribArray(3);
+        glDisableVertexAttribArray(4);
+
+        buffer.indices.release();
+        buffer.vertices.release();
+    };
+
+    // Tubes: grid and axes first
+    m_tube_program->bind();
+    m_tube_program->setUniformValue(m_tube_mvp, current_trans);
+    m_tube_program->setUniformValue(m_tube_viewport, viewport_size);
+    m_tube_program->setUniformValue(m_tube_fog_range, fog_range);
+    m_tube_program->setUniformValue(m_tube_fog_color, fog_color);
+
+    if(Switch.AXIS && Switch.GRID && Size.GRID_NUM > 0 && Size.GRID > 0.f)
+        draw_tube_buffer(m_grid_tubes, std::max(1.f, scale), false);
+    if(Switch.AXIS)
+        draw_tube_buffer(m_axis_tubes, std::max(1.5f, 2.f * scale), true);
+
+    // Filled BC pads (translucent)
+    m_fill_program->bind();
+    m_fill_program->setUniformValue(m_fill_mvp, current_trans);
+    m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
+    m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
+    if(m_bc_fill_mesh.count > 0) {
+        m_bc_fill_mesh.vertices.bind();
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(0));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+        glDrawArrays(GL_TRIANGLES, 0, m_bc_fill_mesh.count);
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        m_bc_fill_mesh.vertices.release();
     }
 
-    m_buffer.bind();
+    // Tubes: model geometry
+    m_tube_program->bind();
+    const auto line_width = std::max(Size.LINE_WIDTH, 1.f) * scale;
+    draw_tube_buffer(m_element_tubes, line_width, true);
+    if(Switch.BC) draw_tube_buffer(m_bc_tubes, line_width, true);
+    if(Switch.LOAD) draw_tube_buffer(m_load_tubes, line_width, true);
 
-    m_buffer.allocate(element_data.data(), sizeof(GLfloat) * static_cast<int>(element_data.size()));
+    // Point sprites: masses then nodes so the node marker sits on top
+    m_point_program->bind();
+    m_point_program->setUniformValue(m_point_mvp, current_trans);
+    m_point_program->setUniformValue(m_point_fog_range, fog_range);
+    m_point_program->setUniformValue(m_point_fog_color, fog_color);
 
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), nullptr);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+    const auto draw_points = [&](MeshBuffer& buffer, const float point_size) {
+        if(buffer.count <= 0) return;
 
-    glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(element_data.size() / 6));
+        buffer.vertices.bind();
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(0));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+        glPointSize(point_size);
+        glDrawArrays(GL_POINTS, 0, buffer.count);
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        buffer.vertices.release();
+    };
 
-    m_buffer.release();
+    draw_points(m_mass_points, std::max(1.f, std::max(Size.MASS, 0.f) * scale));
+    draw_points(m_node_points, std::max(1.f, std::max(Size.PT, 0.f) * scale));
+
+    m_point_program->release();
+    m_fill_program->release();
+    m_tube_program->release();
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+
+    if(Switch.AXIS || Switch.NODE_LABEL || Switch.ELEMENT_LABEL) paintLabels();
 }
 
 void ModelRenderer::paintLabels() {
-    const auto& node_pool = model_ptr->getNodePool();
-    const auto& element_pool = model_ptr->getElementPool();
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
 
+    QFont font = painter.font();
+    font.setPointSizeF(9.5);
+    font.setWeight(QFont::DemiBold);
+    painter.setFont(font);
+
+    const QFontMetricsF metrics(font);
     const auto light_bg = Color.BG.lightness() > 127;
     const QColor halo_color = Color.BG;
     const QColor text_color = light_bg ? QColor(15, 23, 42) : QColor(241, 245, 249);
 
-    QFont font;
-    font.setPointSizeF(9.5);
-    font.setWeight(QFont::DemiBold);
+    const auto width_px = width();
+    const auto height_px = height();
 
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setRenderHint(QPainter::TextAntialiasing, true);
-    painter.setFont(font);
+    // For large models, keep at most one label per screen cell to preserve legibility and speed.
+    const bool limit_density = (m_node_labels.size() + m_element_labels.size()) > 250;
+    const int cell_w = 64;
+    const int cell_h = 22;
+    const auto cols = std::max(1, width_px / cell_w + 1);
+    const auto rows = std::max(1, height_px / cell_h + 1);
+    std::vector<unsigned char> occupied;
+    if(limit_density) occupied.assign(static_cast<std::size_t>(cols * rows), 0);
 
-    const auto draw_label = [&](const QVector3D& position, const QString& text, const QColor& color, const qreal outline, const QPointF& offset) {
+    const auto draw_label = [&](const QVector3D& position, const QString& text, const QColor& color, const QPointF& offset) {
         QPointF screen_pos;
         if(!projectToScreen(position, screen_pos)) return;
 
         screen_pos += offset;
 
-        const QFontMetricsF metrics(font);
-        const auto x = screen_pos.x() - metrics.horizontalAdvance(text) * .5;
-        const auto y = screen_pos.y() + (metrics.ascent() - metrics.descent()) * .5;
+        const auto margin = 64.f;
+        if(screen_pos.x() < -margin || screen_pos.x() > width_px + margin || screen_pos.y() < -margin || screen_pos.y() > height_px + margin) return;
 
-        QPainterPath path;
-        path.addText(x, y, font, text);
-        painter.strokePath(path, QPen(halo_color, outline, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.fillPath(path, color);
+        if(limit_density) {
+            const auto cx = std::clamp(static_cast<int>(screen_pos.x()) / cell_w, 0, cols - 1);
+            const auto cy = std::clamp(static_cast<int>(screen_pos.y()) / cell_h, 0, rows - 1);
+            const auto idx = static_cast<std::size_t>(cy * cols + cx);
+            if(occupied.at(idx)) return;
+            occupied[idx] = 1;
+        }
+
+        const auto advance = metrics.horizontalAdvance(text);
+        const auto x = screen_pos.x() - advance * .5;
+        const auto y = screen_pos.y() + (metrics.ascent() - metrics.descent()) * .5;
+        constexpr qreal halo_offset = 1.15;
+
+        painter.setPen(halo_color);
+        painter.drawText(QPointF(x - halo_offset, y - halo_offset), text);
+        painter.drawText(QPointF(x + halo_offset, y - halo_offset), text);
+        painter.drawText(QPointF(x - halo_offset, y + halo_offset), text);
+        painter.drawText(QPointF(x + halo_offset, y + halo_offset), text);
+        painter.setPen(color);
+        painter.drawText(QPointF(x, y), text);
     };
 
     const auto shift = QVector3D{Size.XSHIFT, Size.YSHIFT, Size.ZSHIFT};
 
     if(Switch.NODE_LABEL)
-        for(const auto& [fst, snd] : node_pool) draw_label(snd.position + shift, QString::number(fst), text_color, 3.0, QPointF(7.0, -7.0));
+        for(const auto& label : m_node_labels) draw_label(label.position + shift, label.text, text_color, QPointF(7.0, -7.0));
 
     if(Switch.ELEMENT_LABEL)
-        for(const auto& [fst, snd] : element_pool) {
-            if(snd.type == Database::Element::Type::Wall && !Switch.WALL) continue;
-            if(snd.type == Database::Element::Type::Frame && !Switch.FRAME) continue;
-            if(snd.type == Database::Element::Type::Brace && !Switch.BRACE) continue;
-
-            QVector3D position(0, 0, 0);
-            auto counter = 0.f;
-            for(auto& I : snd.encoding) {
-                position += node_pool.at(I).position;
-                counter += 1.f;
-            }
-            if(counter > 0.f) draw_label(position / counter + shift, QString::number(fst), text_color, 3.0, QPointF{});
-        }
+        for(const auto& label : m_element_labels) draw_label(label.position + shift, label.text, text_color, QPointF{});
 
     if(Switch.AXIS) {
         const auto axis = std::max(Size.AXIS, 1.f);
@@ -394,457 +855,12 @@ void ModelRenderer::paintLabels() {
         const auto y_color = light_bg ? QColor(21, 128, 61) : QColor(74, 222, 128);
         const auto z_color = light_bg ? QColor(29, 78, 216) : QColor(96, 165, 250);
 
-        draw_label(QVector3D{axis * 1.04f, 0.f, 0.f}, QStringLiteral("X"), x_color, 3.0, QPointF{});
-        draw_label(QVector3D{0.f, axis * 1.04f, 0.f}, QStringLiteral("Y"), y_color, 3.0, QPointF{});
-        draw_label(QVector3D{0.f, 0.f, axis * 1.04f}, QStringLiteral("Z"), z_color, 3.0, QPointF{});
+        draw_label(QVector3D{axis * 1.04f, 0.f, 0.f}, QStringLiteral("X"), x_color, QPointF{});
+        draw_label(QVector3D{0.f, axis * 1.04f, 0.f}, QStringLiteral("Y"), y_color, QPointF{});
+        draw_label(QVector3D{0.f, 0.f, axis * 1.04f}, QStringLiteral("Z"), z_color, QPointF{});
     }
 
     painter.end();
-}
-
-void ModelRenderer::paintBC() {
-    std::vector<GLfloat> data;
-    std::vector<GLenum> type;
-
-    const auto& node_pool = model_ptr->getNodePool();
-
-    auto bc_num = 0;
-
-    for(const auto& [fst, snd] : node_pool) {
-        if(snd.fixity.at(0) || snd.fixity.at(3)) ++bc_num;
-        if(snd.fixity.at(1) || snd.fixity.at(4)) ++bc_num;
-        if(snd.fixity.at(2) || snd.fixity.at(5)) ++bc_num;
-    }
-
-    data.reserve(24llu * bc_num);
-    type.reserve(bc_num);
-
-    for(const auto& [fst, snd] : node_pool) {
-        if(snd.fixity.at(0) && snd.fixity.at(3)) {
-            appendFixX(data, snd.position);
-            type.emplace_back(GL_QUADS);
-        }
-        else if(snd.fixity.at(0)) {
-            appendFixX(data, snd.position);
-            type.emplace_back(GL_LINE_LOOP);
-        }
-        else if(snd.fixity.at(3)) {
-            appendFixRX(data, snd.position);
-            type.emplace_back(GL_LINE_LOOP);
-        }
-
-        if(snd.fixity.at(1) && snd.fixity.at(4)) {
-            appendFixY(data, snd.position);
-            type.emplace_back(GL_QUADS);
-        }
-        else if(snd.fixity.at(1)) {
-            appendFixY(data, snd.position);
-            type.emplace_back(GL_LINE_LOOP);
-        }
-        else if(snd.fixity.at(4)) {
-            appendFixRY(data, snd.position);
-            type.emplace_back(GL_LINE_LOOP);
-        }
-
-        if(snd.fixity.at(2) && snd.fixity.at(5)) {
-            appendFixZ(data, snd.position);
-            type.emplace_back(GL_QUADS);
-        }
-        else if(snd.fixity.at(2)) {
-            appendFixZ(data, snd.position);
-            type.emplace_back(GL_LINE_LOOP);
-        }
-        else if(snd.fixity.at(5)) {
-            appendFixRZ(data, snd.position);
-            type.emplace_back(GL_LINE_LOOP);
-        }
-    }
-
-    m_buffer.bind();
-
-    m_buffer.allocate(data.data(), sizeof(GLfloat) * static_cast<int>(data.size()));
-
-    for(auto I = 0llu, J = 0llu; I < data.size(); I += 24, ++J) {
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(I * sizeof(GLfloat)));
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>((3 + I) * sizeof(GLfloat)));
-
-        glDrawArrays(type[J], 0, static_cast<GLsizei>(4));
-    }
-
-    m_buffer.release();
-}
-
-void ModelRenderer::paintLoad() {
-    std::vector<GLfloat> data;
-
-    auto load_num = 0;
-
-    const auto& node_pool = model_ptr->getNodePool();
-
-    for(const auto& [fst, snd] : node_pool) {
-        if(snd.load.at(0) != 0.f) ++load_num;
-        if(snd.load.at(1) != 0.f) ++load_num;
-        if(snd.load.at(2) != 0.f) ++load_num;
-    }
-
-    data.reserve(48llu * load_num);
-
-    for(const auto& [fst, snd] : node_pool) {
-        if(snd.load.at(0) != 0.f) appendLoadX(data, snd.position, snd.load.at(0));
-        if(snd.load.at(1) != 0.f) appendLoadY(data, snd.position, snd.load.at(1));
-        if(snd.load.at(2) != 0.f) appendLoadZ(data, snd.position, snd.load.at(2));
-    }
-
-    m_buffer.bind();
-
-    m_buffer.allocate(data.data(), sizeof(GLfloat) * static_cast<int>(data.size()));
-
-    for(auto I = 0llu, J = 0llu; I < data.size(); I += 48, ++J) {
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(I * sizeof(GLfloat)));
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>((3 + I) * sizeof(GLfloat)));
-
-        glDrawArrays(GL_LINE_STRIP, 0, static_cast<GLsizei>(8));
-    }
-
-    m_buffer.release();
-}
-
-void ModelRenderer::paintMass() {
-    std::vector<GLfloat> node_data;
-
-    const auto& node_pool = model_ptr->getNodePool();
-
-    node_data.reserve(6 * node_pool.size());
-
-    for(auto& [fst, snd] : node_pool)
-        if(snd.mass > 0.) {
-            node_data.emplace_back(snd.position.x());
-            node_data.emplace_back(snd.position.y());
-            node_data.emplace_back(snd.position.z());
-            node_data.emplace_back(Color.MASS.redF());
-            node_data.emplace_back(Color.MASS.greenF());
-            node_data.emplace_back(Color.MASS.blueF());
-        }
-
-    if(node_data.size() == 0) return;
-
-    glPointSize(Size.MASS);
-
-    m_buffer.bind();
-
-    m_buffer.allocate(node_data.data(), sizeof(GLfloat) * static_cast<int>(node_data.size()));
-
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), nullptr);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
-
-    glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(node_data.size() / 6));
-
-    m_buffer.release();
-
-    glPointSize(Size.PT);
-}
-
-void ModelRenderer::appendFixX(std::vector<GLfloat>& data, const QVector3D& position) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    data.emplace_back(x);
-    data.emplace_back(y - Size.BC);
-    data.emplace_back(z - Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y + Size.BC);
-    data.emplace_back(z - Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y + Size.BC);
-    data.emplace_back(z + Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y - Size.BC);
-    data.emplace_back(z + Size.BC);
-    appendFixColor(data);
-}
-
-void ModelRenderer::appendFixY(std::vector<GLfloat>& data, const QVector3D& position) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    data.emplace_back(x - Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z - Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x + Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z - Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x + Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z + Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x - Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z + Size.BC);
-    appendFixColor(data);
-}
-
-void ModelRenderer::appendFixZ(std::vector<GLfloat>& data, const QVector3D& position) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    data.emplace_back(x - Size.BC);
-    data.emplace_back(y - Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x - Size.BC);
-    data.emplace_back(y + Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x + Size.BC);
-    data.emplace_back(y + Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x + Size.BC);
-    data.emplace_back(y - Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-}
-
-void ModelRenderer::appendFixRX(std::vector<GLfloat>& data, const QVector3D& position) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    data.emplace_back(x);
-    data.emplace_back(y - Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z + Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y + Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z - Size.BC);
-    appendFixColor(data);
-}
-
-void ModelRenderer::appendFixRY(std::vector<GLfloat>& data, const QVector3D& position) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    data.emplace_back(x - Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z + Size.BC);
-    appendFixColor(data);
-
-    data.emplace_back(x + Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z - Size.BC);
-    appendFixColor(data);
-}
-
-void ModelRenderer::appendFixRZ(std::vector<GLfloat>& data, const QVector3D& position) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    data.emplace_back(x - Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y + Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x + Size.BC);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendFixColor(data);
-
-    data.emplace_back(x);
-    data.emplace_back(y - Size.BC);
-    data.emplace_back(z);
-    appendFixColor(data);
-}
-
-void ModelRenderer::appendFixColor(std::vector<GLfloat>& data) const {
-    data.emplace_back(Color.BC.redF());
-    data.emplace_back(Color.BC.greenF());
-    data.emplace_back(Color.BC.blueF());
-}
-
-void ModelRenderer::appendLoadX(std::vector<GLfloat>& data, const QVector3D& position, const float load) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    const auto size = load > 0.f ? -Size.LOAD : Size.LOAD;
-    const auto size_2 = 2 * size;
-    const auto size_6 = 6 * size;
-
-    data.emplace_back(x + size_6);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x + size_2);
-    data.emplace_back(y + size);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x + size_2);
-    data.emplace_back(y - size);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x + size_2);
-    data.emplace_back(y);
-    data.emplace_back(z + size);
-    appendLoadColor(data);
-    data.emplace_back(x + size_2);
-    data.emplace_back(y);
-    data.emplace_back(z - size);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-}
-
-void ModelRenderer::appendLoadY(std::vector<GLfloat>& data, const QVector3D& position, const float load) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    const auto size = load > 0.f ? -Size.LOAD : Size.LOAD;
-    const auto size_2 = 2 * size;
-    const auto size_6 = 6 * size;
-
-    data.emplace_back(x);
-    data.emplace_back(y + size_6);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x + size);
-    data.emplace_back(y + size_2);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x - size);
-    data.emplace_back(y + size_2);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y + size_2);
-    data.emplace_back(z + size);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y + size_2);
-    data.emplace_back(z - size);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-}
-
-void ModelRenderer::appendLoadZ(std::vector<GLfloat>& data, const QVector3D& position, const float load) const {
-    const auto& x = position.x();
-    const auto& y = position.y();
-    const auto& z = position.z();
-
-    const auto size = load > 0.f ? -Size.LOAD : Size.LOAD;
-    const auto size_2 = 2 * size;
-    const auto size_6 = 6 * size;
-
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z + size_6);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y + size);
-    data.emplace_back(z + size_2);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y - size);
-    data.emplace_back(z + size_2);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-    data.emplace_back(x + size);
-    data.emplace_back(y);
-    data.emplace_back(z + size_2);
-    appendLoadColor(data);
-    data.emplace_back(x - size);
-    data.emplace_back(y);
-    data.emplace_back(z + size_2);
-    appendLoadColor(data);
-    data.emplace_back(x);
-    data.emplace_back(y);
-    data.emplace_back(z);
-    appendLoadColor(data);
-}
-
-void ModelRenderer::appendLoadRX(std::vector<GLfloat>&, const QVector3D&, float) {}
-
-void ModelRenderer::appendLoadRY(std::vector<GLfloat>&, const QVector3D&, float) {}
-
-void ModelRenderer::appendLoadRZ(std::vector<GLfloat>&, const QVector3D&, float) {}
-
-void ModelRenderer::appendLoadColor(std::vector<GLfloat>& data) const {
-    data.emplace_back(Color.LOAD.redF());
-    data.emplace_back(Color.LOAD.greenF());
-    data.emplace_back(Color.LOAD.blueF());
 }
 
 void ModelRenderer::mousePressEvent(QMouseEvent* event) { m_last_pos = event->pos(); }
@@ -868,32 +884,18 @@ void ModelRenderer::mouseMoveEvent(QMouseEvent* event) {
 
     m_last_pos = event->pos();
 
-    repaint();
+    update();
 }
 
 void ModelRenderer::wheelEvent(QWheelEvent* event) {
     setViewZT(View.ZT + View.ZT * static_cast<float>(event->angleDelta().y()) * .002f);
 
-    repaint();
+    update();
 }
 
 void ModelRenderer::setPlane() {
-    QVector3D min_pos(std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
-    QVector3D max_pos(std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest());
-
-    const auto& node_pool = model_ptr->getNodePool();
-
-    for(const auto& [fst, snd] : node_pool) {
-        min_pos.setX(std::min(min_pos.x(), snd.position.x()));
-        min_pos.setY(std::min(min_pos.y(), snd.position.y()));
-        min_pos.setZ(std::min(min_pos.z(), snd.position.z()));
-        max_pos.setX(std::max(max_pos.x(), snd.position.x()));
-        max_pos.setY(std::max(max_pos.y(), snd.position.y()));
-        max_pos.setZ(std::max(max_pos.z(), snd.position.z()));
-    }
-
-    const auto radius = node_pool.empty() ? 0.f : .5f * (max_pos - min_pos).length();
-    const auto dist = std::fabs(View.ZT);
+    const auto dist = std::max(std::fabs(View.ZT), 1E-3f);
+    const auto radius = m_scene_radius;
 
     View.NEAR_PLANE = std::max(.1f, (dist > radius ? .5f * (dist - radius) : dist * .01f));
     View.FAR_PLANE = std::max(View.NEAR_PLANE + 1.f, 1.5f * (dist + radius));

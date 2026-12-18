@@ -112,7 +112,9 @@ bool Database::removeNode(const int T) {
             ++I;
     }
 
-    return 1 == node_pool.erase(T);
+    const auto removed = 1 == node_pool.erase(T);
+    if(removed) bumpRevision();
+    return removed;
 }
 
 bool Database::removeWallSection(const int T) {
@@ -124,7 +126,9 @@ bool Database::removeWallSection(const int T) {
             ++I;
     }
 
-    return 1 == wall_section_pool.erase(T);
+    const auto removed = 1 == wall_section_pool.erase(T);
+    if(removed) bumpRevision();
+    return removed;
 }
 
 bool Database::removeFrameSection(const int T) {
@@ -136,29 +140,50 @@ bool Database::removeFrameSection(const int T) {
             ++I;
     }
 
-    return 1 == frame_section_pool.erase(T);
+    const auto removed = 1 == frame_section_pool.erase(T);
+    if(removed) bumpRevision();
+    return removed;
 }
 
-bool Database::removeElement(const int T) { return 1 == element_pool.erase(T); }
+bool Database::removeElement(const int T) {
+    const auto removed = 1 == element_pool.erase(T);
+    if(removed) bumpRevision();
+    return removed;
+}
 
 void Database::changePosition(const int tag, QVector3D&& position) {
-    if(node_pool.find(tag) != node_pool.end()) node_pool[tag].position = position;
+    if(node_pool.find(tag) != node_pool.end()) {
+        node_pool[tag].position = position;
+        bumpRevision();
+    }
 }
 
 void Database::changeFixity(const int tag, QVector<bool>&& fixity) {
-    if(node_pool.find(tag) != node_pool.end()) node_pool[tag].fixity = fixity;
+    if(node_pool.find(tag) != node_pool.end()) {
+        node_pool[tag].fixity = fixity;
+        bumpRevision();
+    }
 }
 
 void Database::changeLoad(const int tag, QVector<double>&& load) {
-    if(node_pool.find(tag) != node_pool.end()) node_pool[tag].load = load;
+    if(node_pool.find(tag) != node_pool.end()) {
+        node_pool[tag].load = load;
+        bumpRevision();
+    }
 }
 
 void Database::changeMass(const int tag, const double mass) {
-    if(node_pool.find(tag) != node_pool.end()) node_pool[tag].mass = mass;
+    if(node_pool.find(tag) != node_pool.end()) {
+        node_pool[tag].mass = mass;
+        bumpRevision();
+    }
 }
 
 void Database::changeDisplacement(const int tag, QVector<double>&& displacement) {
-    if(node_pool.find(tag) != node_pool.end()) node_pool[tag].displacement = displacement;
+    if(node_pool.find(tag) != node_pool.end()) {
+        node_pool[tag].displacement = displacement;
+        bumpRevision();
+    }
 }
 
 void Database::changeSection(const int ele, const int sec) {
@@ -232,9 +257,13 @@ void Database::splitElement(const int tag, const int segment) {
     }
 
     removeElement(tag);
+    bumpRevision();
 }
 
-void Database::removeElement() { element_pool.clear(); }
+void Database::removeElement() {
+    element_pool.clear();
+    bumpRevision();
+}
 
 bool Database::loadModel(const QString& file_name) {
     QFile file(file_name);
@@ -505,6 +534,8 @@ void Database::serializeBC(QTextStream& output) {
 }
 
 void Database::compress() {
+    bumpRevision();
+
     auto node_tag = getNodeTag();
     for(auto I = 0, J = 1; I < node_tag.size(); ++I, ++J) compress_node(node_tag.at(I), J);
 
@@ -576,19 +607,25 @@ template<typename T> void Database::highlight(int, bool) { throw; }
 
 template<> void Database::highlight<Database::Node>(const int tag, const bool highlighted) {
     const auto t_node = node_pool.find(tag);
-    if(t_node == node_pool.end()) return;
+    if(t_node == node_pool.end() || t_node->second.highlighted == highlighted) return;
     t_node->second.highlighted = highlighted;
+    bumpRevision();
 }
 
 template<> void Database::highlight<Database::Element>(const int tag, const bool highlighted) {
     const auto t_element = element_pool.find(tag);
-    if(t_element == element_pool.end()) return;
+    if(t_element == element_pool.end() || t_element->second.highlighted == highlighted) return;
     t_element->second.highlighted = highlighted;
+    bumpRevision();
 }
 
 template<typename T> bool Database::add(int, T&&) { throw; }
 
-template<> bool Database::add<Database::Node>(const int tag, Node&& obj) { return node_pool.try_emplace(tag, std::forward<Node>(obj)).second; }
+template<> bool Database::add<Database::Node>(const int tag, Node&& obj) {
+    const auto inserted = node_pool.try_emplace(tag, std::forward<Node>(obj)).second;
+    if(inserted) bumpRevision();
+    return inserted;
+}
 
 template<> bool Database::add<Database::WallSection>(const int tag, WallSection&& obj) { return wall_section_pool.try_emplace(tag, std::forward<WallSection>(obj)).second; }
 
@@ -598,7 +635,9 @@ template<> bool Database::add<Database::Element>(const int tag, Element&& obj) {
     for(auto& I : obj.encoding)
         if(node_pool.find(I) == node_pool.end()) return false;
 
-    return element_pool.try_emplace(tag, std::forward<Element>(obj)).second;
+    const auto inserted = element_pool.try_emplace(tag, std::forward<Element>(obj)).second;
+    if(inserted) bumpRevision();
+    return inserted;
 }
 
 template<typename T> T& Database::get(int) { throw; }
