@@ -16,9 +16,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "ModelBuilder.h"
+
+#include "ui_ModelBuilder.h"
+
 #include <QSvgRenderer>
 #include <QSvgWidget>
-#include "ui_ModelBuilder.h"
 
 ModelBuilder::ModelBuilder(QWidget* parent)
     : QMainWindow(parent)
@@ -44,7 +46,7 @@ void ModelBuilder::highlightNode(const QString& text, const int index) {
     ui->canvas->repaint();
 }
 
-void ModelBuilder::highlightNodeA(QString text) {
+void ModelBuilder::highlightNodeA(const QString& text) {
     highlightNode(text, 0);
 
     if(ui->box_modify_type->currentIndex() == 3 && text.toInt() != 0) {
@@ -55,11 +57,11 @@ void ModelBuilder::highlightNodeA(QString text) {
     }
 }
 
-void ModelBuilder::highlightNodeB(QString text) { highlightNode(text, 1); }
+void ModelBuilder::highlightNodeB(const QString& text) { highlightNode(text, 1); }
 
-void ModelBuilder::highlightNodeC(QString text) { highlightNode(text, 2); }
+void ModelBuilder::highlightNodeC(const QString& text) { highlightNode(text, 2); }
 
-void ModelBuilder::highlightNodeD(QString text) { highlightNode(text, 3); }
+void ModelBuilder::highlightNodeD(const QString& text) { highlightNode(text, 3); }
 
 void ModelBuilder::highlightNodeE() {
     const auto index = ui->box_modify_type->currentIndex();
@@ -124,7 +126,7 @@ void ModelBuilder::highlightElement(const QString& text, const int index) {
     ui->canvas->repaint();
 }
 
-void ModelBuilder::highlightElementA(QString text) { highlightElement(text, 0); }
+void ModelBuilder::highlightElementA(const QString& text) { highlightElement(text, 0); }
 
 void ModelBuilder::writeOutput() {
     QFileDialog dialog(this);
@@ -231,7 +233,7 @@ void ModelBuilder::openFile() {
     updateElementList();
     updateAnalysisSetting();
 
-    ui->canvas->repaint();
+    ui->canvas->resetView();
 
     saved = true;
 }
@@ -499,7 +501,7 @@ void ModelBuilder::on_button_modify_node_clicked() {
         const auto a = ui->input_modify_node_a->text().toFloat();
         const auto b = ui->input_modify_node_b->text().toFloat();
         const auto c = ui->input_modify_node_c->text().toFloat();
-        model.get<Database::Node>(tag).position = QVector3D{a, b, c};
+        model.changePosition(tag, QVector3D{a, b, c});
     }
 
     ui->input_modify_node_a->setText("");
@@ -746,6 +748,8 @@ void ModelBuilder::on_reset_model_clicked() {
     ui->label_section_info->clear();
     ui->label_section_info_2->clear();
 
+    ui->canvas->resetView();
+
     saved = false;
 }
 
@@ -933,7 +937,6 @@ void ModelBuilder::on_box_frame_section_textHighlighted(const QString& F) {
 }
 
 void ModelBuilder::on_box_wall_section_textHighlighted(const QString& F) {
-
     const auto& t_para = model.get<Database::WallSection>(F.toInt()).parameter;
     auto text = tr("Selected Wall Section Info:\nTag:\t%1\nParameters:\n\t%2\t%3\t%4\t%5\t%6\t%7").arg(F.toInt()).arg(t_para.at(0)).arg(t_para.at(1)).arg(t_para.at(2)).arg(t_para.at(3)).arg(t_para.at(4)).arg(t_para.at(5));
     text += tr("\n\t%1\t%2\t%3\t%4\t%5\t%6").arg(t_para.at(6)).arg(t_para.at(7)).arg(t_para.at(8)).arg(t_para.at(9)).arg(t_para.at(10)).arg(t_para.at(11));
@@ -1046,8 +1049,7 @@ void ModelBuilder::on_button_run_clicked() {
             path.prepend("/C cd ");
             path.append(' ');
             path.append(saved_file_name);
-            QProcess process;
-            process.startDetached("cmd.exe", QStringList() << path);
+            QProcess::startDetached("cmd.exe", QStringList() << path);
         }
     }
 }

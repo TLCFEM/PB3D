@@ -21,6 +21,7 @@
 #include <QTextStream>
 #include <QVector3D>
 #include <QVector>
+#include <cstdint>
 
 class Database {
 public:
@@ -75,6 +76,8 @@ public:
     [[nodiscard]] const std::unordered_map<int, WallSection>& getWallSectionPool() const;
     [[nodiscard]] const std::unordered_map<int, FrameSection>& getFrameSectionPool() const;
     [[nodiscard]] const std::unordered_map<int, Element>& getElementPool() const;
+
+    [[nodiscard]] std::uint64_t getRevision() const { return revision; }
 
     [[nodiscard]] QVector<int> getNodeTag() const;
     [[nodiscard]] QVector<int> getWallSectionTag() const;
@@ -138,6 +141,10 @@ protected:
     std::unordered_map<int, WallSection> wall_section_pool;
     std::unordered_map<int, FrameSection> frame_section_pool;
     std::unordered_map<int, Element> element_pool;
+
+    std::uint64_t revision = 0;
+
+    void bumpRevision() { ++revision; }
 
     void compress();
     void compress_node(int, int);

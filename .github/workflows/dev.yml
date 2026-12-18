@@ -1,0 +1,60 @@
+name: Dev
+on:
+  push:
+  pull_request:
+permissions:
+  contents: write
+env:
+  PB3D_TIME: ""
+jobs:
+  windows-dev:
+    runs-on: windows-2022
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.*'
+          arch: win64_msvc2022_64
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile
+        shell: pwsh
+        run: |
+          $stamp = Get-Date -Format 'yyyyMMddHH'
+          Add-Content -Path $env:GITHUB_ENV -Value "PB3D_TIME=PB3D-$stamp"
+          mkdir build
+          cd build
+          qmake -config release ../src/PB3D.pro
+          nmake
+      - name: Package
+        shell: pwsh
+        run: |
+          mkdir deploy
+          Copy-Item build\release\PB3D.exe deploy\PB3D.exe
+          windeployqt --release --no-translations deploy\PB3D.exe
+          Copy-Item LICENSE deploy\LICENSE.txt
+          Copy-Item README.md deploy\README.md
+          Copy-Item core\PB3D.CORE.exe deploy\PB3D.CORE.exe
+          Copy-Item example deploy\example -Recurse
+          Compress-Archive -Path deploy\* -DestinationPath PB3D.zip
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: PB3D.zip
+          path: PB3D.zip
+      - name: Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/master')
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: PB3D.zip
+          asset_name: PB3D.zip
+          tag: ${{ env.PB3D_TIME }}
+          prerelease: true
+          overwrite: true

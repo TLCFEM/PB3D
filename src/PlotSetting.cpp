@@ -240,10 +240,11 @@ QMatrix4x4 PlotSetting::getTransformation() const {
 
     trans_mat.setToIdentity();
     trans_mat.perspective(View.FOV, static_cast<GLfloat>(width()) / static_cast<GLfloat>(height()), View.NEAR_PLANE, View.FAR_PLANE);
-    trans_mat.translate(View.XT, View.YT, View.ZT);
+    trans_mat.translate(0.f, 0.f, View.ZT);
     trans_mat.rotate(View.XR, 1, 0, 0);
     trans_mat.rotate(View.YR, 0, 1, 0);
     trans_mat.rotate(View.ZR, 0, 0, 1);
+    trans_mat.translate(-View.XT, -View.YT, -View.ZC);
 
     return trans_mat;
 }

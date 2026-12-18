@@ -15,15 +15,22 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "ModelBuilder.h"
+
 #include <QApplication>
 #include <QScreen>
 #include <QSettings>
 #include <QStyleFactory>
 #include <QSurfaceFormat>
-#include "ModelBuilder.h"
 
 int main(int argc, char* argv[]) {
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QSurfaceFormat format;
+    format.setDepthBufferSize(24);
+    format.setStencilBufferSize(8);
+    format.setVersion(2, 0);
+    format.setProfile(QSurfaceFormat::CompatibilityProfile);
+    format.setSamples(4);
+    QSurfaceFormat::setDefaultFormat(format);
 
     QApplication app(argc, argv);
     QApplication::setApplicationName("PB3D");
@@ -37,17 +44,10 @@ int main(int argc, char* argv[]) {
     //        font.setPointSize(14);
     //    QApplication::setFont(font);
 
-    qApp->setStyle(QStyleFactory::create("fusion"));
+    QApplication::setStyle(QStyleFactory::create("fusion"));
 
     ModelBuilder win;
     win.setWindowTitle("PB3D");
-
-    QSurfaceFormat format;
-    format.setDepthBufferSize(24);
-    format.setStencilBufferSize(8);
-    format.setVersion(2, 0);
-    format.setProfile(QSurfaceFormat::CompatibilityProfile);
-    QSurfaceFormat::setDefaultFormat(format);
 
     win.show();
 

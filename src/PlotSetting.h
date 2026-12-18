@@ -32,24 +32,24 @@ public:
     using QOpenGLWidget::QOpenGLWidget;
 
     struct PlotColor {
-        QColor BG = QColor(250, 250, 250);
-        QColor NODE = QColor(166, 206, 227);
-        QColor MASS = QColor(31, 120, 180);
-        QColor FRAME = QColor(51, 160, 44);
-        QColor HL = QColor(227, 26, 28);
-        QColor GRID = QColor(30, 30, 30);
-        QColor BC = QColor(106, 61, 154);
-        QColor LOAD = QColor(255, 127, 0);
-        QColor BRACE = QColor(177, 89, 40);
-        QColor WALL = QColor(255, 255, 153);
+        QColor BG = QColor(245, 247, 250);
+        QColor NODE = QColor(37, 99, 235);
+        QColor MASS = QColor(147, 51, 234);
+        QColor FRAME = QColor(22, 163, 74);
+        QColor HL = QColor(225, 29, 72);
+        QColor GRID = QColor(203, 213, 225);
+        QColor BC = QColor(13, 148, 136);
+        QColor LOAD = QColor(234, 88, 12);
+        QColor BRACE = QColor(161, 98, 7);
+        QColor WALL = QColor(202, 138, 4);
     };
 
     struct PlotSize {
         int GRID_NUM = 10;
         float AXIS = 100;
         float GRID = 1;
-        float PT = std::powf(10.f, 1.2f);
-        float LINE_WIDTH = 1;
+        float PT = std::powf(8.f, 1.2f);
+        float LINE_WIDTH = 3;
         float BC = std::powf(.5f, 1.2f);
         float LOAD = std::powf(.5f, 1.2f);
         float XSHIFT = 0;
@@ -77,6 +77,7 @@ public:
         float XT = 0;
         float YT = 0;
         float ZT = -20;
+        float ZC = 0;
 
         float FOV = 15;
         float NEAR_PLANE = 0;
@@ -141,7 +142,7 @@ private:
     static float scaleSize(int);
 
 protected:
-    QMatrix4x4 getTransformation() const;
+    [[nodiscard]] QMatrix4x4 getTransformation() const;
 
     QMatrix4x4 current_trans;
 };
