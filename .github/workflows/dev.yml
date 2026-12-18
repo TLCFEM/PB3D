@@ -61,7 +61,7 @@ jobs:
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gfortran make libgl1-mesa-dev libglu1-mesa-dev libglut-dev
+          sudo apt-get install -y gfortran make libgl1-mesa-dev libglu1-mesa-dev libglut-dev libfuse2t64
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -76,12 +76,18 @@ jobs:
           make -j"$(nproc)"
       - name: Package
         run: |
+          wget -q https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage
+          chmod +x linuxdeployqt-continuous-x86_64.AppImage
           mkdir deploy
-          cp build/PB3D deploy/PB3D
-          cp core/PB3D.CORE deploy/PB3D.CORE
-          cp LICENSE README.md deploy/
-          cp -r example deploy/example
-          tar -C deploy -czf PB3D-Linux.tar.gz .
+          cd deploy
+          cp ../build/PB3D .
+          cp ../core/PB3D.CORE .
+          cp ../LICENSE ../README.md .
+          cp -r ../example .
+          QMAKE_BIN="$(command -v qmake || command -v qmake6)"
+          ../linuxdeployqt-continuous-x86_64.AppImage PB3D -bundle-non-qt-libs -unsupported-allow-new-glibc -no-translations -qmake="$QMAKE_BIN"
+          cd ..
+          tar -czf PB3D-Linux.tar.gz -C deploy .
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
