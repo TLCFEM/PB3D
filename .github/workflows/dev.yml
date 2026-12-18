@@ -6,15 +6,6 @@ permissions:
   contents: write
 
 jobs:
-  prepare:
-    runs-on: ubuntu-24.04
-    outputs:
-      tag: ${{ steps.stamp.outputs.tag }}
-    steps:
-      - name: Create Release Tag
-        id: stamp
-        run: echo "tag=PB3D-$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
-
   windows-dev:
     runs-on: windows-2022
     steps:
@@ -99,7 +90,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/master')
-    needs: [prepare, windows-dev, linux-dev]
+    needs: [windows-dev, linux-dev]
     runs-on: ubuntu-24.04
     steps:
       - name: Download Windows Package
@@ -118,7 +109,7 @@ jobs:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: artifacts/windows/PB3D-Windows.zip
           asset_name: PB3D-Windows.zip
-          tag: ${{ needs.prepare.outputs.tag }}
+          tag: latest
           prerelease: true
           overwrite: true
       - name: Release Linux Package
@@ -127,6 +118,6 @@ jobs:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: artifacts/linux/PB3D-Linux.tar.gz
           asset_name: PB3D-Linux.tar.gz
-          tag: ${{ needs.prepare.outputs.tag }}
+          tag: latest
           prerelease: true
           overwrite: true
