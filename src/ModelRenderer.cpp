@@ -188,6 +188,7 @@ void main() {
 const char* ModelRenderer::fillFragmentSource = R"(#version 120
 uniform vec2 u_fog_range;
 uniform vec3 u_fog_color;
+uniform float u_alpha;
 
 varying vec3 v_color;
 varying float v_depth;
@@ -196,7 +197,7 @@ void main() {
     float fog = clamp((v_depth - u_fog_range.x) / max(u_fog_range.y - u_fog_range.x, 1e-4), 0.0, 1.0);
     fog = fog * fog * 0.55;
     vec3 color = mix(v_color, u_fog_color, fog);
-    gl_FragColor = vec4(color, 0.62);
+    gl_FragColor = vec4(color, u_alpha);
 }
 )";
 
@@ -322,7 +323,7 @@ void ModelRenderer::rebuildCache() {
 
     std::vector<GLfloat> grid_verts, axis_verts, element_verts, bc_verts, load_verts;
     std::vector<GLuint> grid_idx, axis_idx, element_idx, bc_idx, load_idx;
-    std::vector<GLfloat> bc_fill_verts, node_verts, mass_verts;
+    std::vector<GLfloat> bc_fill_verts, wall_verts, node_verts, mass_verts;
 
     const auto append_tube = [](std::vector<GLfloat>& verts, std::vector<GLuint>& indices, const QVector3D& a, const QVector3D& b, const QColor& color, const float brightness = 1.f) {
         if((b - a).lengthSquared() < static_cast<float>(1E-12)) return;
@@ -385,9 +386,57 @@ void ModelRenderer::rebuildCache() {
     const auto& node_pool = model_ptr->getNodePool();
     const auto& element_pool = model_ptr->getElementPool();
 
+    // Walls are represented by their two diagonal nodes and a local orientation.
+    // Expand each diagonal into the rectangular shear panel it describes.
+    const auto append_wall_panel = [&](const QVector3D& a, const QVector3D& b, const int orient, const QColor& color) {
+        QVector3D p0;
+        QVector3D p1;
+        QVector3D p2;
+        QVector3D p3;
+
+        if(orient == 1) {
+            const auto y = a.y();
+            p0 = QVector3D(a.x(), y, a.z());
+            p1 = QVector3D(b.x(), y, a.z());
+            p2 = QVector3D(b.x(), y, b.z());
+            p3 = QVector3D(a.x(), y, b.z());
+        }
+        else {
+            const auto x = a.x();
+            p0 = QVector3D(x, a.y(), a.z());
+            p1 = QVector3D(x, b.y(), a.z());
+            p2 = QVector3D(x, b.y(), b.z());
+            p3 = QVector3D(x, a.y(), b.z());
+        }
+
+        const auto normal = QVector3D::crossProduct(p1 - p0, p3 - p0).normalized();
+        const auto light = QVector3D(-.45f, .60f, .75f).normalized();
+        const auto shade = .68f + .32f * std::abs(QVector3D::dotProduct(normal, light));
+        const auto r = static_cast<float>(color.redF()) * shade;
+        const auto g = static_cast<float>(color.greenF()) * shade;
+        const auto bl = static_cast<float>(color.blueF()) * shade;
+
+        const auto push = [&](const QVector3D& p) {
+            wall_verts.emplace_back(p.x());
+            wall_verts.emplace_back(p.y());
+            wall_verts.emplace_back(p.z());
+            wall_verts.emplace_back(r);
+            wall_verts.emplace_back(g);
+            wall_verts.emplace_back(bl);
+        };
+
+        push(p0);
+        push(p1);
+        push(p2);
+        push(p0);
+        push(p2);
+        push(p3);
+    };
+
     // Elements
     element_verts.reserve(element_pool.size() * 44);
     element_idx.reserve(element_pool.size() * 6);
+    wall_verts.reserve(element_pool.size() * 36);
 
     for(const auto& [fst, snd] : element_pool) {
         if(snd.type == Database::Element::Type::Wall && !Switch.WALL) continue;
@@ -407,7 +456,10 @@ void ModelRenderer::rebuildCache() {
         else if(snd.type == Database::Element::Type::Brace)
             color = Color.BRACE;
 
-        append_tube(element_verts, element_idx, it_a->second.position, it_b->second.position, color);
+        if(snd.type == Database::Element::Type::Wall)
+            append_wall_panel(it_a->second.position, it_b->second.position, snd.orient, color);
+        else
+            append_tube(element_verts, element_idx, it_a->second.position, it_b->second.position, color);
     }
 
     // Boundary conditions
@@ -561,6 +613,7 @@ void ModelRenderer::rebuildCache() {
     uploadTube(m_bc_tubes, bc_verts, bc_idx);
     uploadTube(m_load_tubes, load_verts, load_idx);
     uploadMesh(m_bc_fill_mesh, bc_fill_verts);
+    uploadMesh(m_wall_mesh, wall_verts);
     uploadMesh(m_node_points, node_verts);
     uploadMesh(m_mass_points, mass_verts);
 
@@ -625,6 +678,7 @@ void ModelRenderer::initializeGL() {
     m_fill_mvp = m_fill_program->uniformLocation("u_mvp");
     m_fill_fog_range = m_fill_program->uniformLocation("u_fog_range");
     m_fill_fog_color = m_fill_program->uniformLocation("u_fog_color");
+    m_fill_alpha = m_fill_program->uniformLocation("u_alpha");
 
     const auto init_tube = [](TubeBuffer& b) {
         b.vertices.create();
@@ -643,6 +697,7 @@ void ModelRenderer::initializeGL() {
     init_tube(m_bc_tubes);
     init_tube(m_load_tubes);
     init_mesh(m_bc_fill_mesh);
+    init_mesh(m_wall_mesh);
     init_mesh(m_node_points);
     init_mesh(m_mass_points);
 }
@@ -731,6 +786,7 @@ void ModelRenderer::paintGL() {
     m_fill_program->setUniformValue(m_fill_mvp, current_trans);
     m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
     m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
+    m_fill_program->setUniformValue(m_fill_alpha, .62f);
     if(m_bc_fill_mesh.count > 0) {
         m_bc_fill_mesh.vertices.bind();
         glEnableVertexAttribArray(0);
@@ -773,6 +829,28 @@ void ModelRenderer::paintGL() {
 
     draw_points(m_mass_points, std::max(1.f, std::max(Size.MASS, 0.f) * scale));
     draw_points(m_node_points, std::max(1.f, std::max(Size.PT, 0.f) * scale));
+
+    // Translucent wall panels are drawn after opaque geometry so that depth
+    // testing still hides the parts behind frames, nodes and other panels.
+    if(m_wall_mesh.count > 0) {
+        m_fill_program->bind();
+        m_fill_program->setUniformValue(m_fill_mvp, current_trans);
+        m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
+        m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
+        m_fill_program->setUniformValue(m_fill_alpha, .42f);
+
+        glDepthMask(GL_FALSE);
+        m_wall_mesh.vertices.bind();
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(0));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+        glDrawArrays(GL_TRIANGLES, 0, m_wall_mesh.count);
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        m_wall_mesh.vertices.release();
+        glDepthMask(GL_TRUE);
+    }
 
     m_point_program->release();
     m_fill_program->release();

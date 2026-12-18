@@ -77,6 +77,7 @@ private:
     TubeBuffer m_bc_tubes;
     TubeBuffer m_load_tubes;
     MeshBuffer m_bc_fill_mesh;
+    MeshBuffer m_wall_mesh;
     MeshBuffer m_node_points;
     MeshBuffer m_mass_points;
 
@@ -96,6 +97,7 @@ private:
     int m_fill_mvp = -1;
     int m_fill_fog_range = -1;
     int m_fill_fog_color = -1;
+    int m_fill_alpha = -1;
 
     QPoint m_last_pos;
 
