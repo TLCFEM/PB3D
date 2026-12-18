@@ -25,6 +25,7 @@ ModelBuilder::ModelBuilder(QWidget* parent)
     , ui(new Ui::ModelBuilder) {
     ui->setupUi(this);
 
+    setMinimumSize(980, 660);
     ui->canvas->setModel(&model);
 }
 
@@ -231,7 +232,7 @@ void ModelBuilder::openFile() {
     updateElementList();
     updateAnalysisSetting();
 
-    ui->canvas->repaint();
+    ui->canvas->resetView();
 
     saved = true;
 }
@@ -745,6 +746,8 @@ void ModelBuilder::on_reset_model_clicked() {
     ui->input_element_tag->setValue(1);
     ui->label_section_info->clear();
     ui->label_section_info_2->clear();
+
+    ui->canvas->resetView();
 
     saved = false;
 }

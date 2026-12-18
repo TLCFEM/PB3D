@@ -25,7 +25,8 @@ HEADERS += \
     Database.h \
     ModelBuilder.h \
     ModelRenderer.h \
-    PlotSetting.h
+    PlotSetting.h \
+    Theme.h
 
 FORMS += \
     ModelBuilder.ui

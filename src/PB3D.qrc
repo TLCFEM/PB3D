@@ -1,5 +1,7 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="arrow-up.svg">../res/arrow-up.svg</file>
+        <file alias="arrow-down.svg">../res/arrow-down.svg</file>
         <file>../res/UCBLACK.svg</file>
         <file>../res/UC.ico</file>
     </qresource>

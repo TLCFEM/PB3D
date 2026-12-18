@@ -21,9 +21,16 @@
 #include <QStyleFactory>
 #include <QSurfaceFormat>
 #include "ModelBuilder.h"
+#include "Theme.h"
 
 int main(int argc, char* argv[]) {
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QSurfaceFormat format;
+    format.setDepthBufferSize(24);
+    format.setStencilBufferSize(8);
+    format.setVersion(2, 0);
+    format.setProfile(QSurfaceFormat::CompatibilityProfile);
+    format.setSamples(4);
+    QSurfaceFormat::setDefaultFormat(format);
 
     QApplication app(argc, argv);
     QApplication::setApplicationName("PB3D");
@@ -38,16 +45,10 @@ int main(int argc, char* argv[]) {
     //    QApplication::setFont(font);
 
     qApp->setStyle(QStyleFactory::create("fusion"));
+    qApp->setStyleSheet(pb3dStyleSheet());
 
     ModelBuilder win;
     win.setWindowTitle("PB3D");
-
-    QSurfaceFormat format;
-    format.setDepthBufferSize(24);
-    format.setStencilBufferSize(8);
-    format.setVersion(2, 0);
-    format.setProfile(QSurfaceFormat::CompatibilityProfile);
-    QSurfaceFormat::setDefaultFormat(format);
 
     win.show();
 

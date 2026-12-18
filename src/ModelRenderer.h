@@ -52,13 +52,13 @@ private:
 
     QPoint m_last_pos;
     int m_trans_mat = 0;
+    int m_round_point = 0;
 
     void setPlane();
 
     void paintAxis();
     void paintNode();
-    void paintNodeLabel();
-    void paintElementLabel();
+    void paintLabels();
     void paintElement();
     void paintBC();
     void paintLoad();
@@ -80,7 +80,7 @@ private:
     void appendLoadRZ(std::vector<GLfloat>&, const QVector3D&, float);
     void appendLoadColor(std::vector<GLfloat>&) const;
 
-    void renderLabel(QPainter&, const QVector3D&, const QString&) const;
+    bool projectToScreen(const QVector3D&, QPointF&) const;
 };
 
 #endif // MODELRENDERER_H
