@@ -21,7 +21,6 @@
 #include <QStyleFactory>
 #include <QSurfaceFormat>
 #include "ModelBuilder.h"
-#include "Theme.h"
 
 int main(int argc, char* argv[]) {
     QSurfaceFormat format;
@@ -45,7 +44,6 @@ int main(int argc, char* argv[]) {
     //    QApplication::setFont(font);
 
     qApp->setStyle(QStyleFactory::create("fusion"));
-    qApp->setStyleSheet(pb3dStyleSheet());
 
     ModelBuilder win;
     win.setWindowTitle("PB3D");

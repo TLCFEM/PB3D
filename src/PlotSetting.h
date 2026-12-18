@@ -49,7 +49,7 @@ public:
         float AXIS = 100;
         float GRID = 1;
         float PT = std::powf(8.f, 1.2f);
-        float LINE_WIDTH = 2;
+        float LINE_WIDTH = 3;
         float BC = std::powf(.5f, 1.2f);
         float LOAD = std::powf(.5f, 1.2f);
         float XSHIFT = 0;

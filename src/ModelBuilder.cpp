@@ -25,7 +25,6 @@ ModelBuilder::ModelBuilder(QWidget* parent)
     , ui(new Ui::ModelBuilder) {
     ui->setupUi(this);
 
-    setMinimumSize(980, 660);
     ui->canvas->setModel(&model);
 }
 
@@ -500,7 +499,7 @@ void ModelBuilder::on_button_modify_node_clicked() {
         const auto a = ui->input_modify_node_a->text().toFloat();
         const auto b = ui->input_modify_node_b->text().toFloat();
         const auto c = ui->input_modify_node_c->text().toFloat();
-        model.get<Database::Node>(tag).position = QVector3D{a, b, c};
+        model.changePosition(tag, QVector3D{a, b, c});
     }
 
     ui->input_modify_node_a->setText("");
