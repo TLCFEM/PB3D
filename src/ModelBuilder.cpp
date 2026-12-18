@@ -19,6 +19,8 @@
 
 #include "ui_ModelBuilder.h"
 
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QSvgRenderer>
 #include <QSvgWidget>
 
@@ -1017,9 +1019,13 @@ void ModelBuilder::on_button_run_clicked() {
     auto path = ui->label_exe->text();
 
     if(path.isEmpty()) {
-        path = QDir::currentPath() + "/PB3D.CORE.exe";
-        QFile exe_file(path);
-        if(!exe_file.exists())
+#ifdef Q_OS_WIN
+        const auto core_name = QStringLiteral("PB3D.CORE.exe");
+#else
+        const auto core_name = QStringLiteral("PB3D.CORE");
+#endif
+        path = QCoreApplication::applicationDirPath() + '/' + core_name;
+        if(!QFileInfo(path).isExecutable())
             path.clear();
         else {
             ui->label_exe->setText(path);
@@ -1027,8 +1033,8 @@ void ModelBuilder::on_button_run_clicked() {
         }
     }
 
-    if(path.isEmpty() || (!path.endsWith(".exe") && !path.endsWith(".EXE"))) {
-        QMessageBox msg(QMessageBox::Critical, tr("Error"), tr("Please selectc the correct executable first."), QMessageBox::Ok, this);
+    if(path.isEmpty() || !QFileInfo(path).isExecutable()) {
+        QMessageBox msg(QMessageBox::Critical, tr("Error"), tr("Please select the correct executable first."), QMessageBox::Ok, this);
         msg.exec();
     }
     else {
@@ -1042,14 +1048,8 @@ void ModelBuilder::on_button_run_clicked() {
             msg.exec();
         }
         else if(saved) {
-            QDir pwd(saved_file_name);
-            pwd.cdUp();
-            path.prepend(" && ");
-            path.prepend(pwd.absolutePath());
-            path.prepend("/C cd ");
-            path.append(' ');
-            path.append(saved_file_name);
-            QProcess::startDetached("cmd.exe", QStringList() << path);
+            const QFileInfo model(saved_file_name);
+            QProcess::startDetached(path, QStringList() << model.fileName(), model.absolutePath());
         }
     }
 }

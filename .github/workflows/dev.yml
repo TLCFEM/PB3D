@@ -4,9 +4,17 @@ on:
   pull_request:
 permissions:
   contents: write
-env:
-  PB3D_TIME: ""
+
 jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.stamp.outputs.tag }}
+    steps:
+      - name: Create Release Tag
+        id: stamp
+        run: echo "tag=PB3D-$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
   windows-dev:
     runs-on: windows-2022
     steps:
@@ -23,15 +31,18 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Compile
+      - name: Setup WinLibs
+        uses: bwoodsend/setup-winlibs-action@v1
+      - name: Build GUI
         shell: pwsh
         run: |
-          $stamp = Get-Date -Format 'yyyyMMddHH'
-          Add-Content -Path $env:GITHUB_ENV -Value "PB3D_TIME=PB3D-$stamp"
           mkdir build
           cd build
           qmake -config release ../src/PB3D.pro
           nmake
+      - name: Build Core
+        shell: pwsh
+        run: mingw32-make -C core
       - name: Package
         shell: pwsh
         run: |
@@ -42,19 +53,80 @@ jobs:
           Copy-Item README.md deploy\README.md
           Copy-Item core\PB3D.CORE.exe deploy\PB3D.CORE.exe
           Copy-Item example deploy\example -Recurse
-          Compress-Archive -Path deploy\* -DestinationPath PB3D.zip
+          Compress-Archive -Path deploy\* -DestinationPath PB3D-Windows.zip
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: PB3D.zip
-          path: PB3D.zip
-      - name: Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/master')
+          name: PB3D-Windows
+          path: PB3D-Windows.zip
+
+  linux-dev:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran make libgl1-mesa-dev libglu1-mesa-dev libglut-dev
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.*'
+      - name: Build Core
+        run: make -C core
+      - name: Build GUI
+        run: |
+          mkdir build
+          cd build
+          qmake ../src/PB3D.pro
+          make -j"$(nproc)"
+      - name: Package
+        run: |
+          mkdir deploy
+          cp build/PB3D deploy/PB3D
+          cp core/PB3D.CORE deploy/PB3D.CORE
+          cp LICENSE README.md deploy/
+          cp -r example deploy/example
+          tar -C deploy -czf PB3D-Linux.tar.gz .
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: PB3D-Linux
+          path: PB3D-Linux.tar.gz
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/master')
+    needs: [prepare, windows-dev, linux-dev]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download Windows Package
+        uses: actions/download-artifact@v8
+        with:
+          name: PB3D-Windows
+          path: artifacts/windows
+      - name: Download Linux Package
+        uses: actions/download-artifact@v8
+        with:
+          name: PB3D-Linux
+          path: artifacts/linux
+      - name: Release Windows Package
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: PB3D.zip
-          asset_name: PB3D.zip
-          tag: ${{ env.PB3D_TIME }}
+          file: artifacts/windows/PB3D-Windows.zip
+          asset_name: PB3D-Windows.zip
+          tag: ${{ needs.prepare.outputs.tag }}
+          prerelease: true
+          overwrite: true
+      - name: Release Linux Package
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: artifacts/linux/PB3D-Linux.tar.gz
+          asset_name: PB3D-Linux.tar.gz
+          tag: ${{ needs.prepare.outputs.tag }}
           prerelease: true
           overwrite: true

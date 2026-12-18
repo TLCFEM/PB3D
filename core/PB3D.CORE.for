@@ -50,13 +50,12 @@ C     **************START OF THE MAIN PROGRAM ***********
       USE COMMON_FRAME
       USE COMMON_A
       USE COMMON_XV
-      USE DFLIB
 
       IMPLICIT REAL*8 (A-H, O-Z)
 
       CHARACTER*100 TITLE,DYNA,ACCELX,ACCELY,STCFOR,STCDIS,
      1FRCFILE,DSPFILE,MSTIFF,CHKFILE,OUTFILE,OUTFILE_A
-      CHARACTER*8 XLABEL,YLABEL,ZLABLE
+      CHARACTER*8 XLABEL,YLABEL,ZLABEL
       REAL*8  N0F,N1F,M0F,M1F,M2F,L0F,L1F,L2F,K0F,K1F        !SHAPE FUNCTIONS
       REAL*8  N0SW,N1SW,M0SW,M1SW,M2SW
       REAL*8  N0, N1, M0, M1, M2
@@ -129,11 +128,6 @@ C
 C--------------------------------------------------------------------
 C     ***** STARTS DATA INPUT ******
 C--------------------------------------------------------------------
-
-      INTEGER(4) i2            !MAX WINDOW SIZE
-      TYPE (qwinfo) winss
-      winss.type = QWIN$MAX
-      i2 = setwsizeqq(0, winss)
 
       WRITE (*,1000)
 1000  FORMAT(//
@@ -555,12 +549,6 @@ C
             FNODMAS(I)=FMASS*(1E-6)
             FMASST = FMASST + FNODMAS(I)     !CALCULATE TOTAL MASS
          END DO
-
-C
-C        * Plotting the input model 
-C
-         !CALL DRAWMODEL (NMEMF,NWALL,NMASS)
-
 
 !
 !         WRITE(*,1011)
@@ -3355,233 +3343,3 @@ C     * BACKWARD SUBSTITUTION *
       RETURN
       END
 C
-C    * ----------------------------------------------------------------------
-C    * IDRAW=0: DRAW UNDEFORMED STRUCTURE
-C    * IDRAW=1: DRAW DEFORMED STRUCTURE
-C    * IDRAW=2: DRAW UNDEFORMED AND DEFORMED FLOOR/ROOF DIAPHRAGM (PLAN VIEW)
-C    * ----------------------------------------------------------------------
-
-      SUBROUTINE DRAWMODEL (NF, NW, NMAS)
-      USE DFLIB
-      USE DFNLS
-      USE COMMON_FRAME
-
-      IMPLICIT REAL*8 (A-H, O-Z)
-      REAL*8 N0,N1,M0,M1,M2
-
-      COMMON /WALL/                           !SHEAR WALLS
-     1N0(100,2,6,9),N1(100,2,6,9),
-     1M0(100,2,6,9),M1(100,2,6,9),M2(100,2,6,9),
-     1X0SW(100,63),D0PSW(100,20,9),D0NSW(100,20,9),
-     1P0PSW(100,20,9),P0NSW(100,20,9),
-     1W0PSW(100,20,9),W0NSW(100,20,9),
-	1S0SW(100,20,9,16),EPS0SW(100,20,9,16),
-     1X0SW2(100,63),D0PSW2(100,20,9),D0NSW2(100,20,9),
-     1P0PSW2(100,20,9),P0NSW2(100,20,9),
-     1W0PSW2(100,20,9),W0NSW2(100,20,9),
-	1S0SW2(100,20,9,16),EPS0SW2(100,20,9,16),
-     1FSW0(100),DFSW0(100),
-	1FSW2(100),DFSW2(100),DSPSW2(100),
-     1FSW(100) ,DFSW(100) ,DSPSW(100),DELTA(100,2),
-	1IESW(100,2),IWTYPE(100),IWORIEN(100),IWDMG(100),IWDMG2(100),
-	1NELSW,NELSW_1
-
-      COMMON/PLOT/ NEP,NJOTOT,NODMASS(1000),FNODMAS(1000)
-
-      DIMENSION AAT(3,3)
-      DIMENSION XBL(21),YBL(21),ZBL(21)  !BASE GRID LINES
-      TYPE (wxycoord) xy
-
-      INTEGER(4) i4,BKCOLOR
-      LOGICAL(4) result
-      TYPE (qwinfo) qw
-      TYPE (qwinfo) winfo
-
-
-C    *   Maximize display windows
-      OPEN(20, file='user', title='Plotting Model Configuration')
-      qw.type = QWIN$MAX
-      i4 = setwsizeqq(20, qw)
-
-      write (20,100)
-100   format (/,' ** Model Schematics **')
-
-
-      ISCALE=25         !SCALE FACTOR 1:ISCALE
-
-      ZMAX=0.0          !obtain building height
-      DO I=1,NF
-         IF (XC(IEF(I,1)).GE.ZMAX) ZMAX=XC(IEF(I,1))
-         IF (XC(IEF(I,2)).GE.ZMAX) ZMAX=XC(IEF(I,2))
-      ENDDO
-
-      IF (ZMAX.LE.4000.0) iyoff=450     !ajustment of position of drawing on the screen
-      IF (ZMAX.GT.4000.0.AND.ZMAX.LE.7000.0) iyoff=550
-      IF (ZMAX.GT.7000.0) iyoff=650
-      ixoff=150
-
-      rotx=-75*3.14159265/180.0                 !X AXIS ROTATION -80 DEGREE
-      roty=0*3.14159265/180.0                   !Y AXIS ROTATION 0 DEGREE
-      rotz=-30*3.14159265/180.0                 !Z AXIS ROTATION -30 DEGREE
-
-      sz=sin(rotz)
-      cz=cos(rotz)
-      sx=sin(rotx)
-      cx=cos(rotx)
-      sy=sin(roty)
-      cy=cos(roty)
-
-      AAT(1,1)=cy*cz
-      AAT(1,2)=cy*sz
-      AAT(1,3)=-sy
-      AAT(2,1)=SX*SY*CZ-CX*SZ
-      AAT(2,2)=SX*SY*SZ+CX*CZ
-      AAT(2,3)=CY*SX
-      AAT(3,1)=CX*SY*CZ+SX*SZ
-      AAT(3,2)=CX*SY*SZ-SX*CZ
-      AAT(3,3)=CY*CX
-
-
-C    **  DRAW BASE GRID LINES
-
-      DO I=1,21
-         XBL(I)=-1200.0+(I-1)*1200.0
-         YBL(I)=-1200.0+(I-1)*1200.0
-         ZBL(I)=0.0
-      ENDDO
-
-      DO I=1,21
-         XBB1=XBL(1)*AAT(1,1)-YBL(I)*AAT(1,2)+ZBL(I)*AAT(1,3)
-         YBB1=XBL(1)*AAT(2,1)-YBL(I)*AAT(2,2)+ZBL(I)*AAT(2,3)
-         ZBB1=XBL(1)*AAT(3,1)-YBL(I)*AAT(3,2)+ZBL(I)*AAT(3,3)
-
-         XBB2=XBL(21)*AAT(1,1)-YBL(I)*AAT(1,2)+ZBL(I)*AAT(1,3)
-         YBB2=XBL(21)*AAT(2,1)-YBL(I)*AAT(2,2)+ZBL(I)*AAT(2,3)
-         ZBB2=XBL(21)*AAT(3,1)-YBL(I)*AAT(3,2)+ZBL(I)*AAT(3,3)
-
-         XBB3=XBL(I)*AAT(1,1)-YBL(1)*AAT(1,2)+ZBL(I)*AAT(1,3)
-         YBB3=XBL(I)*AAT(2,1)-YBL(1)*AAT(2,2)+ZBL(I)*AAT(2,3)
-         ZBB3=XBL(I)*AAT(3,1)-YBL(1)*AAT(3,2)+ZBL(I)*AAT(3,3)
-
-         XBB4=XBL(I)*AAT(1,1)-YBL(21)*AAT(1,2)+ZBL(I)*AAT(1,3)
-         YBB4=XBL(I)*AAT(2,1)-YBL(21)*AAT(2,2)+ZBL(I)*AAT(2,3)
-         ZBB4=XBL(I)*AAT(3,1)-YBL(21)*AAT(3,2)+ZBL(I)*AAT(3,3)
-
-         RESULT = SETCOLORRGB(#778877)
-c         CALL SETLINESTYLE( INT2( #AA3C ))
-         CALL SETLINESTYLE( INT2( #AAAA ))
-         CALL MOVETO_W (XBB1/ISCALE+ixoff, YBB1/ISCALE+iyoff,xy)
-         status = LINETO_W (XBB2/ISCALE+ixoff,YBB2/ISCALE+iyoff)
-
-         CALL MOVETO_W (XBB3/ISCALE+ixoff, YBB3/ISCALE+iyoff,xy)
-         status = LINETO_W (XBB4/ISCALE+ixoff,YBB4/ISCALE+iyoff)
-      ENDDO
-
-
-C    **  !DRAW FRAMING MEMBERS	
-
-      CALL SETLINESTYLE(#FFFF)
-      DO I=1,NF
-         XAT1=XA(IEF(I,1))*AAT(1,1)-XB(IEF(I,1))*AAT(1,2)
-     1   +XC(IEF(I,1))*AAT(1,3)
-         XBT1=XA(IEF(I,1))*AAT(2,1)-XB(IEF(I,1))*AAT(2,2)
-     1   +XC(IEF(I,1))*AAT(2,3)
-         XCT1=XA(IEF(I,1))*AAT(3,1)-XB(IEF(I,1))*AAT(3,2)
-     1   +XC(IEF(I,1))*AAT(3,3)
-
-         XAT2=XA(IEF(I,2))*AAT(1,1)-XB(IEF(I,2))*AAT(1,2)
-     1   +XC(IEF(I,2))*AAT(1,3)
-         XBT2=XA(IEF(I,2))*AAT(2,1)-XB(IEF(I,2))*AAT(2,2)
-     1   +XC(IEF(I,2))*AAT(2,3)
-         XCT2=XA(IEF(I,2))*AAT(3,1)-XB(IEF(I,2))*AAT(3,2)
-     1   +XC(IEF(I,2))*AAT(3,3)
-
-         WPL=ABS(XC(IEF(I,2))-XC(IEF(I,1)))
-
-         IF (IETYP(I).EQ.2) THEN
-            RESULT = SETCOLORRGB(#998877) ! light grey #998877
-            CALL MOVETO_W ((XAT1/ISCALE+ixoff), (XBT1/ISCALE+iyoff),xy)
-            status = LINETO_W ((XAT2/ISCALE+ixoff), (XBT2/ISCALE+iyoff))
-         ENDIF
-
-         IF (IETYP(I).EQ.1) THEN
-            RESULT = SETCOLORRGB(#0FF0FF) ! white #FFFFFF; red #0000FF
-            XDELTA=SQRT((XAT1-XAT2)**2+(XBT1-XBT2)**2)
-            IF (XDELTA.GT.0.0) THEN
-               XSIN=(XBT2-XBT1)/XDELTA
-               XCOS=(XAT2-XAT1)/XDELTA
-               IF (WPL.GT.2000.0) THEN
-                  BWD=20.0
-               ELSE
-                  BWD=40.0
-               ENDIF
-
-               XT1=XAT1+BWD*XSIN
-               YT1=XBT1-BWD*XCOS
-               XT2=XAT1-BWD*XSIN
-               YT2=XBT1+BWD*XCOS
-               XT3=XAT2-BWD*XSIN
-               YT3=XBT2+BWD*XCOS
-               XT4=XAT2+BWD*XSIN
-               YT4=XBT2-BWD*XCOS
-
-               CALL MOVETO_W ((XT1/ISCALE+ixoff),(YT1/ISCALE+iyoff),xy)
-               status = LINETO_W ((XT2/ISCALE+ixoff),(YT2/ISCALE+iyoff))
-               CALL MOVETO_W ((XT2/ISCALE+ixoff),(YT2/ISCALE+iyoff),xy)
-               status = LINETO_W ((XT3/ISCALE+ixoff),(YT3/ISCALE+iyoff))
-               CALL MOVETO_W ((XT3/ISCALE+ixoff),(YT3/ISCALE+iyoff),xy)
-               status = LINETO_W ((XT4/ISCALE+ixoff),(YT4/ISCALE+iyoff))
-               CALL MOVETO_W ((XT4/ISCALE+ixoff),(YT4/ISCALE+iyoff),xy)
-               status = LINETO_W ((XT1/ISCALE+ixoff),(YT1/ISCALE+iyoff))
-            ENDIF
-         ENDIF
-
-      END DO
-
-C    **  !DRAW SHEAR WALLS (DASHED DIAGONAL LINES)      
-
-      DO I=1,NW
-         XAT1=XA(IESW(I,1))*AAT(1,1)-XB(IESW(I,1))*AAT(1,2)
-     1   +XC(IESW(I,1))*AAT(1,3)
-         XBT1=XA(IESW(I,1))*AAT(2,1)-XB(IESW(I,1))*AAT(2,2)
-     1   +XC(IESW(I,1))*AAT(2,3)
-         XCT1=XA(IESW(I,1))*AAT(3,1)-XB(IESW(I,1))*AAT(3,2)
-     1   +XC(IESW(I,1))*AAT(3,3)
-
-         XAT2=XA(IESW(I,2))*AAT(1,1)-XB(IESW(I,2))*AAT(1,2)
-     1   +XC(IESW(I,2))*AAT(1,3)
-         XBT2=XA(IESW(I,2))*AAT(2,1)-XB(IESW(I,2))*AAT(2,2)
-     1   +XC(IESW(I,2))*AAT(2,3)
-         XCT2=XA(IESW(I,2))*AAT(3,1)-XB(IESW(I,2))*AAT(3,2)
-     1   +XC(IESW(I,2))*AAT(3,3)
-         RESULT = SETCOLORRGB(#00FF00) !SET GREEN COLOR #00FF00  RED #0000FF
-         CALL SETLINESTYLE( INT2( #AA3C ))
-         CALL MOVETO_W ((XAT1/ISCALE+ixoff), (XBT1/ISCALE+iyoff),xy)
-         status = LINETO_W ((XAT2/ISCALE+ixoff), (XBT2/ISCALE+iyoff))
-      END DO
-
-
-C    **  !DRAW MASSES (DASHED DIAGONAL LINES)        
-      DO I=1,NMAS
-
-         IF (FNODMAS(I).GE.10E-6) THEN
-            XAT1=XA(NODMASS(I))*AAT(1,1)-XB(NODMASS(I))*AAT(1,2)
-     1      +XC(NODMASS(I))*AAT(1,3)
-            XBT1=XA(NODMASS(I))*AAT(2,1)-XB(NODMASS(I))*AAT(2,2)
-     1      +XC(NODMASS(I))*AAT(2,3)
-            XCT1=XA(NODMASS(I))*AAT(3,1)-XB(NODMASS(I))*AAT(3,2)
-     1      +XC(NODMASS(I))*AAT(3,3)
-
-            wxtmp1=XAT1/ISCALE+ixoff-6.0
-            wytmp1=XBT1/ISCALE+iyoff-6.0
-            wxtmp2=XAT1/ISCALE+ixoff+6.0
-            wytmp2=XBT1/ISCALE+iyoff+6.0
-            status = SETCOLORRGB(#FFCC99)
-            RESULT =
-     1      ELLIPSE_w( $GFILLINTERIOR,wxtmp1,wytmp1,wxtmp2,wytmp2)
-
-         ENDIF
-
-      END DO
-
-      END subroutine

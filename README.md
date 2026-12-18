@@ -72,9 +72,31 @@ A similar logic is used to define boundary conditions and loads/masses.
 
 ### Run Analysis
 
-To perform the analysis, select the executable via `Select EXE`, save the model and click `Run`. If the main executable `PB3D.CORE.exe` is placed under the folder that contains `PB3D.exe` GUI application, there is no need to explicitly `Select EXE`, one can directly click `Run`.
+To perform the analysis, select the executable via `Select EXE`, save the model and click `Run`. If the analysis executable (`PB3D.CORE.exe` on Windows or `PB3D.CORE` on Linux) is placed under the folder that contains the GUI application, there is no need to explicitly `Select EXE`, one can directly click `Run`.
 
 Whenever the model is changed, please remember to save the model to the new file.
+
+### Build The Analysis Core
+
+The analysis core is a Fortran program and only requires a Fortran compiler. It is built ad-hoc with `gfortran` and statically linked so that no compiler runtime libraries are required on the target machine.
+
+On Linux or macOS:
+
+```bash
+make -C core
+```
+
+On Windows, using a WinLibs/MinGW toolchain:
+
+```powershell
+mingw32-make -C core
+```
+
+Both commands produce the analysis executable in `core/`. The compiler, options and target can be overridden, for example:
+
+```bash
+make -C core FC=gfortran FFLAGS="-O3 -std=legacy" LDFLAGS="-static"
+```
 
 ### Rendering Settings
 

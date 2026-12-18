@@ -1,4 +1,5 @@
 build*
+build-*
 src/.vs
 src/debug
 src/release
@@ -7,6 +8,8 @@ src/PB3D.pro.user
 src/PB3D_*
 src/.qmake.stash
 src/ui_*
-core/x64
-core/.vs
+core/PB3D.CORE
+core/PB3D.CORE.exe
+core/*.mod
+core/*.o
 *.u2d
