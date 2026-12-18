@@ -1,0 +1,53 @@
+name: Dev
+on:
+  push:
+  pull_request:
+permissions:
+  contents: write
+env:
+  PB3D_TIME: ""
+jobs:
+  ubuntu-dev:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Clone
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.*'
+      - name: Compile
+        run: |
+          echo "PB3D_TIME=PB3D-$(date +'%Y%m%d%H')" >> $GITHUB_ENV
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libglut-dev libfuse2
+          mkdir build && cd build
+          qmake ../src/PB3D.pro -config release
+          make -j"$(nproc)"
+          cd ..
+          mkdir deploy
+          cp build/PB3D deploy/PB3D
+          cp LICENSE README.md deploy/
+          cp -r example deploy/example
+          wget -q https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage
+          chmod +x linuxdeployqt-continuous-x86_64.AppImage
+          cd deploy
+          ../linuxdeployqt-continuous-x86_64.AppImage PB3D -bundle-non-qt-libs -unsupported-allow-new-glibc -no-translations
+          tar -czf ../PB3D-linux.tar.gz *
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: PB3D-linux.tar.gz
+          path: PB3D-linux.tar.gz
+      - name: Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/master')
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: PB3D-linux.tar.gz
+          asset_name: PB3D-linux.tar.gz
+          tag: ${{ env.PB3D_TIME }}
+          prerelease: true
+          overwrite: true
