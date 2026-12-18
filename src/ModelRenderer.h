@@ -116,14 +116,14 @@ private:
     std::vector<LabelEntry> m_node_labels;
     std::vector<LabelEntry> m_element_labels;
 
-    bool cacheNeedsRebuild() const;
+    [[nodiscard]] bool cacheNeedsRebuild() const;
     void rebuildCache();
     void computeBounds(QVector3D&, QVector3D&, float&) const;
     void setPlane();
     void paintLabels();
 
-    void uploadTube(TubeBuffer&, const std::vector<GLfloat>&, const std::vector<GLuint>&);
-    void uploadMesh(MeshBuffer&, const std::vector<GLfloat>&);
+    static void uploadTube(TubeBuffer&, const std::vector<GLfloat>&, const std::vector<GLuint>&);
+    static void uploadMesh(MeshBuffer&, const std::vector<GLfloat>&);
 
     bool projectToScreen(const QVector3D&, QPointF&) const;
 };

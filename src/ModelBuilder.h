@@ -38,14 +38,14 @@ public:
 
 public slots:
     void highlightNode(const QString&, int);
-    void highlightNodeA(QString);
-    void highlightNodeB(QString);
-    void highlightNodeC(QString);
-    void highlightNodeD(QString);
+    void highlightNodeA(const QString&);
+    void highlightNodeB(const QString&);
+    void highlightNodeC(const QString&);
+    void highlightNodeD(const QString&);
     void highlightNodeE();
 
     void highlightElement(const QString&, int);
-    void highlightElementA(QString);
+    void highlightElementA(const QString&);
 
     void showAbout();
     void openFile();

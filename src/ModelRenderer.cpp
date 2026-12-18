@@ -17,6 +17,7 @@
 
 // ReSharper disable CppClangTidyBugproneNarrowingConversions
 #include "ModelRenderer.h"
+
 #include <Database.h>
 #include <QDebug>
 #include <QMouseEvent>
@@ -210,7 +211,7 @@ bool ModelRenderer::projectToScreen(const QVector3D& position, QPointF& screen_p
 
     if(norm_z > 1.f || norm_z < -1.f) return false;
 
-    screen_pos = QPointF((.5f + .5f * norm_x) * width(), (.5f - .5f * norm_y) * height());
+    screen_pos = QPointF((.5f + .5f * norm_x) * static_cast<float>(width()), (.5f - .5f * norm_y) * static_cast<float>(height()));
 
     return true;
 }
@@ -362,7 +363,7 @@ void ModelRenderer::rebuildCache() {
     if(Size.GRID_NUM > 0 && Size.GRID > 0.f) {
         const auto limit = Size.GRID_NUM / 2;
         const auto bound = static_cast<float>(limit) * Size.GRID;
-        const auto lines = static_cast<std::size_t>(2 * limit + 1);
+        const auto lines = static_cast<std::size_t>(limit) * 2 + 1;
         grid_verts.reserve(lines * 2 * 4 * 11);
         grid_idx.reserve(lines * 2 * 6);
 
@@ -808,7 +809,7 @@ void ModelRenderer::paintLabels() {
     const auto cols = std::max(1, width_px / cell_w + 1);
     const auto rows = std::max(1, height_px / cell_h + 1);
     std::vector<unsigned char> occupied;
-    if(limit_density) occupied.assign(static_cast<std::size_t>(cols * rows), 0);
+    if(limit_density) occupied.assign(static_cast<std::size_t>(cols) * rows, 0);
 
     const auto draw_label = [&](const QVector3D& position, const QString& text, const QColor& color, const QPointF& offset) {
         QPointF screen_pos;
@@ -817,12 +818,12 @@ void ModelRenderer::paintLabels() {
         screen_pos += offset;
 
         const auto margin = 64.f;
-        if(screen_pos.x() < -margin || screen_pos.x() > width_px + margin || screen_pos.y() < -margin || screen_pos.y() > height_px + margin) return;
+        if(screen_pos.x() < -margin || screen_pos.x() > static_cast<float>(width_px) + margin || screen_pos.y() < -margin || screen_pos.y() > static_cast<float>(height_px) + margin) return;
 
         if(limit_density) {
             const auto cx = std::clamp(static_cast<int>(screen_pos.x()) / cell_w, 0, cols - 1);
             const auto cy = std::clamp(static_cast<int>(screen_pos.y()) / cell_h, 0, rows - 1);
-            const auto idx = static_cast<std::size_t>(cy * cols + cx);
+            const auto idx = static_cast<std::size_t>(cy) * cols + cx;
             if(occupied.at(idx)) return;
             occupied[idx] = 1;
         }

@@ -15,12 +15,13 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "ModelBuilder.h"
+
 #include <QApplication>
 #include <QScreen>
 #include <QSettings>
 #include <QStyleFactory>
 #include <QSurfaceFormat>
-#include "ModelBuilder.h"
 
 int main(int argc, char* argv[]) {
     QSurfaceFormat format;
@@ -43,7 +44,7 @@ int main(int argc, char* argv[]) {
     //        font.setPointSize(14);
     //    QApplication::setFont(font);
 
-    qApp->setStyle(QStyleFactory::create("fusion"));
+    QApplication::setStyle(QStyleFactory::create("fusion"));
 
     ModelBuilder win;
     win.setWindowTitle("PB3D");
