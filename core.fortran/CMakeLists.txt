@@ -2,7 +2,7 @@
 # The original fixed-form Fortran 77 analysis core.
 #
 add_executable(pb3d-fortran PB3D.CORE.for)
-set_target_properties(pb3d-fortran PROPERTIES OUTPUT_NAME PB3D.CORE)
+set_target_properties(pb3d-fortran PROPERTIES OUTPUT_NAME pb3d-solver-fortran)
 
 if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     # The source has statements past column 72. Without the extended line

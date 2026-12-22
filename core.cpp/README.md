@@ -17,10 +17,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target pb3d-cpp -j
 ```
 
-The executable is written to `build/core.cpp/PB3D.CORE`, mirroring the source
-tree; the Fortran core writes the same name to
-`build/core.fortran/PB3D.CORE`.  Add `-DPB3D_STATIC=ON` to link statically,
-and `-DPB3D_BUILD_FORTRAN=OFF` to skip the Fortran core.
+The executable is written to `build/core.cpp/pb3d-solver-cpp`, mirroring the
+source tree; the Fortran core writes `build/core.fortran/pb3d-solver-fortran`.
+Add `-DPB3D_STATIC=ON` to link statically, and `-DPB3D_BUILD_FORTRAN=OFF` to
+skip the Fortran core.
 
 Eigen comes from the `extern/eigen` submodule
 (`git submodule update --init`); a system Eigen installation is used as a
@@ -32,7 +32,7 @@ accelerogram files:
 
 ```sh
 cd some-run-directory
-/path/to/build/core.cpp/PB3D.CORE NEW.BOXHOUSE.IN
+/path/to/build/core.cpp/pb3d-solver-cpp NEW.BOXHOUSE.IN
 ```
 
 ## Layout

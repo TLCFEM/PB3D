@@ -1,2 +1,3 @@
-PB3D.CORE
+pb3d-solver-cpp
+pb3d-solver-cpp.exe
 *.o

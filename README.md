@@ -72,7 +72,7 @@ A similar logic is used to define boundary conditions and loads/masses.
 
 ### Run Analysis
 
-To perform the analysis, select the executable via `Select EXE`, save the model and click `Run`. If the analysis executable (`PB3D.CORE.exe` on Windows or `PB3D.CORE` on Linux) is placed under the folder that contains the GUI application, there is no need to explicitly `Select EXE`, one can directly click `Run`.
+To perform the analysis, select the executable via `Select EXE`, save the model and click `Run`. If an analysis executable (`pb3d-solver-fortran` or `pb3d-solver-cpp`, with `.exe` on Windows) is placed under the folder that contains the GUI application, there is no need to explicitly `Select EXE`, one can directly click `Run`.
 
 Whenever the model is changed, please remember to save the model to the new file.
 
@@ -98,8 +98,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-This produces `build/core.fortran/PB3D.CORE` (Fortran) and
-`build/core.cpp/PB3D.CORE` (C++), each in the subdirectory matching its
+This produces `build/core.fortran/pb3d-solver-fortran` (Fortran) and
+`build/core.cpp/pb3d-solver-cpp` (C++), each in the subdirectory matching its
 sources.  Useful options:
 
 | option | effect |

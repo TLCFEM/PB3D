@@ -45,7 +45,8 @@ jobs:
           windeployqt --release --no-translations deploy\PB3D.exe
           Copy-Item LICENSE deploy\LICENSE.txt
           Copy-Item README.md deploy\README.md
-          Copy-Item build-core\core.fortran\PB3D.CORE.exe deploy\PB3D.CORE.exe
+          Copy-Item build-core\core.fortran\pb3d-solver-fortran.exe deploy\pb3d-solver-fortran.exe
+          Copy-Item build-core\core.cpp\pb3d-solver-cpp.exe deploy\pb3d-solver-cpp.exe
           Copy-Item example deploy\example -Recurse
           Compress-Archive -Path deploy\* -DestinationPath PB3D-Windows.zip
       - name: Upload
@@ -87,7 +88,8 @@ jobs:
           mkdir deploy
           cd deploy
           cp ../build/PB3D .
-          cp ../build-core/core.fortran/PB3D.CORE .
+          cp ../build-core/core.fortran/pb3d-solver-fortran .
+          cp ../build-core/core.cpp/pb3d-solver-cpp .
           cp ../LICENSE ../README.md .
           cp -r ../example .
           QMAKE_BIN="$(command -v qmake || command -v qmake6)"

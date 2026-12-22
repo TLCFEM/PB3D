@@ -13,7 +13,7 @@ add_executable(
     src/shape.hpp
 )
 
-set_target_properties(pb3d-cpp PROPERTIES OUTPUT_NAME PB3D.CORE)
+set_target_properties(pb3d-cpp PROPERTIES OUTPUT_NAME pb3d-solver-cpp)
 target_compile_features(pb3d-cpp PRIVATE cxx_std_20)
 target_include_directories(pb3d-cpp PRIVATE src)
 target_link_libraries(pb3d-cpp PRIVATE PB3D::Eigen)

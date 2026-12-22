@@ -21,6 +21,7 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QStringList>
 #include <QSvgRenderer>
 #include <QSvgWidget>
 
@@ -1019,17 +1020,27 @@ void ModelBuilder::on_button_run_clicked() {
     auto path = ui->label_exe->text();
 
     if(path.isEmpty()) {
+        const auto dir = QCoreApplication::applicationDirPath();
 #ifdef Q_OS_WIN
-        const auto core_name = QStringLiteral("PB3D.CORE.exe");
+        const QStringList core_names{
+            QStringLiteral("pb3d-solver-fortran.exe"),
+            QStringLiteral("pb3d-solver-cpp.exe"),
+            QStringLiteral("PB3D.CORE.exe"),
+        };
 #else
-        const auto core_name = QStringLiteral("PB3D.CORE");
+        const QStringList core_names{
+            QStringLiteral("pb3d-solver-fortran"),
+            QStringLiteral("pb3d-solver-cpp"),
+            QStringLiteral("PB3D.CORE"),
+        };
 #endif
-        path = QCoreApplication::applicationDirPath() + '/' + core_name;
-        if(!QFileInfo(path).isExecutable())
-            path.clear();
-        else {
+        for(const auto& core_name : core_names) {
+            const auto candidate = dir + '/' + core_name;
+            if(!QFileInfo(candidate).isExecutable()) continue;
+            path = candidate;
             ui->label_exe->setText(path);
             ui->label_exe->update();
+            break;
         }
     }
 

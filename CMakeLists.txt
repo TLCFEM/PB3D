@@ -82,8 +82,8 @@ function(pb3d_add_deck_test name target deck)
 endfunction()
 
 # ---------------------------------------------------------------------------
-# Analysis cores.  Each sub-project produces an executable called PB3D.CORE
-# in its own build subdirectory (build/core.fortran and build/core.cpp),
+# Analysis cores.  The sub-projects produce pb3d-solver-fortran and
+# pb3d-solver-cpp in build/core.fortran and build/core.cpp respectively,
 # mirroring the source layout.
 # ---------------------------------------------------------------------------
 if(PB3D_BUILD_FORTRAN)
