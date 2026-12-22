@@ -235,16 +235,25 @@ float PlotSetting::normaliseAngle(float angle) {
 
 float PlotSetting::scaleSize(const int F) { return (F >= 0 ? 1.f : -1.f) * std::powf(.01f * static_cast<float>(F >= 0 ? F : -F), 1.2f); }
 
+QMatrix4x4 PlotSetting::getViewTransformation() const {
+    QMatrix4x4 view_mat;
+
+    view_mat.setToIdentity();
+    view_mat.translate(0.f, 0.f, View.ZT);
+    view_mat.rotate(View.XR, 1, 0, 0);
+    view_mat.rotate(View.YR, 0, 1, 0);
+    view_mat.rotate(View.ZR, 0, 0, 1);
+    view_mat.translate(-View.XT, -View.YT, -View.ZC);
+
+    return view_mat;
+}
+
 QMatrix4x4 PlotSetting::getTransformation() const {
     QMatrix4x4 trans_mat;
 
     trans_mat.setToIdentity();
     trans_mat.perspective(View.FOV, static_cast<GLfloat>(width()) / static_cast<GLfloat>(height()), View.NEAR_PLANE, View.FAR_PLANE);
-    trans_mat.translate(0.f, 0.f, View.ZT);
-    trans_mat.rotate(View.XR, 1, 0, 0);
-    trans_mat.rotate(View.YR, 0, 1, 0);
-    trans_mat.rotate(View.ZR, 0, 0, 1);
-    trans_mat.translate(-View.XT, -View.YT, -View.ZC);
+    trans_mat *= getViewTransformation();
 
     return trans_mat;
 }

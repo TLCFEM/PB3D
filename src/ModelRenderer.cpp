@@ -26,6 +26,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QVector2D>
 #include <QWidgetAction>
 #include <algorithm>
 #include <array>
@@ -91,6 +92,22 @@ namespace {
         return std::isfinite(width) && std::isfinite(height) && width > 1E-6f && height > 1E-6f;
     }
 
+    constexpr int shadow_map_size = 2048;
+
+    QVector3D sceneLightDirection() { return QVector3D(-.45f, .60f, .75f).normalized(); }
+
+    void appendSurfaceVertex(std::vector<GLfloat>& verts, const QVector3D& point, const QVector3D& normal, const float r, const float g, const float b) {
+        verts.emplace_back(point.x());
+        verts.emplace_back(point.y());
+        verts.emplace_back(point.z());
+        verts.emplace_back(normal.x());
+        verts.emplace_back(normal.y());
+        verts.emplace_back(normal.z());
+        verts.emplace_back(r);
+        verts.emplace_back(g);
+        verts.emplace_back(b);
+    }
+
     void appendBar(std::vector<GLfloat>& verts, const QVector3D& a, const QVector3D& b, const float width, const float height, const QColor& color) {
         QVector3D axis;
         QVector3D side;
@@ -99,52 +116,61 @@ namespace {
 
         const auto half_width = .5f * width;
         const auto half_height = .5f * height;
-        const std::array<QVector3D, 4> offsets = {
-            -side * half_width - vertical * half_height,
-            side * half_width - vertical * half_height,
-            side * half_width + vertical * half_height,
-            -side * half_width + vertical * half_height,
+        const auto bevel = std::min(half_width, half_height) * .20f;
+
+        // Chamfered rectangular cross-section so the beam edges catch light.
+        const std::array<QVector2D, 8> profile = {
+            QVector2D(half_width - bevel, -half_height),
+            QVector2D(half_width, -half_height + bevel),
+            QVector2D(half_width, half_height - bevel),
+            QVector2D(half_width - bevel, half_height),
+            QVector2D(-half_width + bevel, half_height),
+            QVector2D(-half_width, half_height - bevel),
+            QVector2D(-half_width, -half_height + bevel),
+            QVector2D(-half_width + bevel, -half_height),
         };
 
-        std::array<QVector3D, 4> start;
-        std::array<QVector3D, 4> end;
-        for(auto i = 0; i < 4; ++i) {
-            start.at(i) = a + offsets.at(i);
-            end.at(i) = b + offsets.at(i);
+        const auto to_world = [&](const QVector3D& origin, const QVector2D& offset) { return origin + side * offset.x() + vertical * offset.y(); };
+
+        std::array<QVector3D, 8> start;
+        std::array<QVector3D, 8> end;
+        for(auto i = 0; i < 8; ++i) {
+            start.at(i) = to_world(a, profile.at(i));
+            end.at(i) = to_world(b, profile.at(i));
         }
 
-        const auto light = QVector3D(-.45f, .60f, .75f).normalized();
-        const auto append_face = [&](const QVector3D& p0, const QVector3D& p1, const QVector3D& p2, const QVector3D& p3) {
-            const auto normal = QVector3D::crossProduct(p1 - p0, p3 - p0);
-            if(normal.lengthSquared() < 1E-12f) return;
+        const auto r = static_cast<float>(color.redF());
+        const auto g = static_cast<float>(color.greenF());
+        const auto bl = static_cast<float>(color.blueF());
 
-            const auto shade = .68f + .32f * std::fabs(QVector3D::dotProduct(normal.normalized(), light));
-            const auto r = static_cast<float>(color.redF()) * shade;
-            const auto g = static_cast<float>(color.greenF()) * shade;
-            const auto bl = static_cast<float>(color.blueF()) * shade;
-            const auto push = [&](const QVector3D& point) {
-                verts.emplace_back(point.x());
-                verts.emplace_back(point.y());
-                verts.emplace_back(point.z());
-                verts.emplace_back(r);
-                verts.emplace_back(g);
-                verts.emplace_back(bl);
-            };
+        for(auto i = 0; i < 8; ++i) {
+            const auto j = (i + 1) % 8;
+            const auto edge = profile.at(j) - profile.at(i);
+            const QVector2D outward(edge.y(), -edge.x());
+            if(outward.lengthSquared() < 1E-12f) continue;
 
-            push(p0);
-            push(p1);
-            push(p2);
-            push(p0);
-            push(p2);
-            push(p3);
-        };
+            const auto local_normal = outward.normalized();
+            const auto normal = side * local_normal.x() + vertical * local_normal.y();
 
-        append_face(start.at(0), start.at(3), end.at(3), end.at(0));
-        append_face(start.at(1), start.at(2), end.at(2), end.at(1));
-        append_face(start.at(0), start.at(1), end.at(1), end.at(0));
-        append_face(start.at(3), start.at(2), end.at(2), end.at(3));
-        append_face(start.at(0), start.at(1), start.at(2), start.at(3));
-        append_face(end.at(0), end.at(1), end.at(2), end.at(3));
+            appendSurfaceVertex(verts, start.at(i), normal, r, g, bl);
+            appendSurfaceVertex(verts, start.at(j), normal, r, g, bl);
+            appendSurfaceVertex(verts, end.at(j), normal, r, g, bl);
+            appendSurfaceVertex(verts, start.at(i), normal, r, g, bl);
+            appendSurfaceVertex(verts, end.at(j), normal, r, g, bl);
+            appendSurfaceVertex(verts, end.at(i), normal, r, g, bl);
+        }
+
+        const auto start_normal = -axis;
+        const auto end_normal = axis;
+        for(auto i = 1; i < 7; ++i) {
+            appendSurfaceVertex(verts, start.at(0), start_normal, r, g, bl);
+            appendSurfaceVertex(verts, start.at(i), start_normal, r, g, bl);
+            appendSurfaceVertex(verts, start.at(i + 1), start_normal, r, g, bl);
+
+            appendSurfaceVertex(verts, end.at(0), end_normal, r, g, bl);
+            appendSurfaceVertex(verts, end.at(i), end_normal, r, g, bl);
+            appendSurfaceVertex(verts, end.at(i + 1), end_normal, r, g, bl);
+        }
     }
 } // namespace
 
@@ -291,18 +317,27 @@ void main() {
 
 const char* ModelRenderer::fillVertexSource = R"(#version 120
 attribute vec3 a_position;
+attribute vec3 a_normal;
 attribute vec3 a_color;
 
 uniform mat4 u_mvp;
+uniform mat4 u_shadow_matrix;
+uniform float u_shadow_normal_offset;
 
 varying vec3 v_color;
+varying vec3 v_normal;
+varying vec3 v_world_pos;
 varying float v_depth;
+varying vec4 v_shadow_coord;
 
 void main() {
     vec4 clip = u_mvp * vec4(a_position, 1.0);
     gl_Position = clip;
     v_color = a_color;
+    v_normal = a_normal;
+    v_world_pos = a_position;
     v_depth = clip.w;
+    v_shadow_coord = u_shadow_matrix * vec4(a_position + a_normal * u_shadow_normal_offset, 1.0);
 }
 )";
 
@@ -310,16 +345,113 @@ const char* ModelRenderer::fillFragmentSource = R"(#version 120
 uniform vec2 u_fog_range;
 uniform vec3 u_fog_color;
 uniform float u_alpha;
+uniform float u_mode;
+uniform vec3 u_camera_pos;
+uniform vec3 u_light_dir;
+uniform sampler2D u_shadow_map;
+uniform vec2 u_shadow_texel;
+uniform float u_shadows_enabled;
+uniform float u_specular;
 
 varying vec3 v_color;
+varying vec3 v_normal;
+varying vec3 v_world_pos;
 varying float v_depth;
+varying vec4 v_shadow_coord;
+
+float unpack_depth(vec4 rgba) {
+    return dot(rgba, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+}
+
+float shadow_visibility(vec4 shadow_coord, float bias) {
+    if (u_shadows_enabled < 0.5) return 1.0;
+
+    vec3 projected = shadow_coord.xyz / shadow_coord.w;
+    if (projected.x < 0.0 || projected.x > 1.0 ||
+        projected.y < 0.0 || projected.y > 1.0 ||
+        projected.z < 0.0 || projected.z > 1.0) return 1.0;
+
+    float lit = 0.0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            vec2 uv = projected.xy + vec2(float(x), float(y)) * u_shadow_texel;
+            float occluder = unpack_depth(texture2D(u_shadow_map, uv));
+            lit += (projected.z - bias <= occluder) ? 1.0 : 0.0;
+        }
+    }
+    return lit / 9.0;
+}
+
+float shadow_visibility_soft(vec4 shadow_coord, float bias) {
+    if (u_shadows_enabled < 0.5) return 1.0;
+
+    vec3 projected = shadow_coord.xyz / shadow_coord.w;
+    if (projected.x < 0.0 || projected.x > 1.0 ||
+        projected.y < 0.0 || projected.y > 1.0 ||
+        projected.z < 0.0 || projected.z > 1.0) return 1.0;
+
+    float lit = 0.0;
+    for (int x = -2; x <= 2; ++x) {
+        for (int y = -2; y <= 2; ++y) {
+            vec2 uv = projected.xy + vec2(float(x), float(y)) * u_shadow_texel;
+            float occluder = unpack_depth(texture2D(u_shadow_map, uv));
+            lit += (projected.z - bias <= occluder) ? 1.0 : 0.0;
+        }
+    }
+    return lit / 25.0;
+}
 
 void main() {
+    if (u_mode > 0.5) {
+        float visibility = shadow_visibility_soft(v_shadow_coord, 0.00004);
+        gl_FragColor = vec4(v_color, (1.0 - visibility) * u_alpha);
+        return;
+    }
+
+    vec3 normal = normalize(v_normal);
+    vec3 view_dir = normalize(u_camera_pos - v_world_pos);
+    if (dot(normal, view_dir) < 0.0) normal = -normal;
+
+    vec3 light_dir = normalize(u_light_dir);
+    vec3 fill_dir = normalize(vec3(0.58, -0.38, 0.42));
+    float diffuse = max(dot(normal, light_dir), 0.0);
+    float fill = max(dot(normal, fill_dir), 0.0);
+    float sky = 0.5 + 0.5 * normal.z;
+    float visibility = shadow_visibility(v_shadow_coord, 0.00035 + 0.0011 * (1.0 - diffuse));
+
+    vec3 ambient = mix(vec3(0.30, 0.28, 0.26), vec3(0.45, 0.49, 0.55), sky);
+    vec3 color = v_color * (ambient + vec3(1.0, 0.96, 0.88) * (0.75 * diffuse * visibility) + vec3(0.40, 0.48, 0.60) * (0.20 * fill));
+
+    float rim = pow(1.0 - max(dot(normal, view_dir), 0.0), 3.0);
+    vec3 half_vec = normalize(light_dir + view_dir);
+    float specular = pow(max(dot(normal, half_vec), 0.0), 38.0) * visibility;
+    color += vec3(1.0, 0.97, 0.90) * (u_specular * specular);
+    color += vec3(0.58, 0.70, 0.88) * (u_specular * 0.30 * rim);
+
     float fog = clamp((v_depth - u_fog_range.x) / max(u_fog_range.y - u_fog_range.x, 1e-4), 0.0, 1.0);
     fog = fog * fog * 0.55;
-    vec3 color = mix(v_color, u_fog_color, fog);
+    color = mix(color, u_fog_color, fog);
+
     gl_FragColor = vec4(color, u_alpha);
 }
+)";
+
+const char* ModelRenderer::shadowVertexSource = R"(#version 120
+attribute vec3 a_position;
+uniform mat4 u_light_mvp;
+
+void main() { gl_Position = u_light_mvp * vec4(a_position, 1.0); }
+)";
+
+const char* ModelRenderer::shadowFragmentSource = R"(#version 120
+vec4 pack_depth(float depth) {
+    vec4 enc = vec4(1.0, 255.0, 65025.0, 16581375.0) * depth;
+    enc = fract(enc);
+    enc -= enc.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+    return enc;
+}
+
+void main() { gl_FragColor = pack_depth(gl_FragCoord.z); }
 )";
 
 bool ModelRenderer::projectToScreen(const QVector3D& position, QPointF& screen_pos) const {
@@ -430,8 +562,8 @@ void ModelRenderer::uploadTube(TubeBuffer& buffer, const std::vector<GLfloat>& v
     buffer.indices.release();
 }
 
-void ModelRenderer::uploadMesh(MeshBuffer& buffer, const std::vector<GLfloat>& verts) {
-    buffer.count = static_cast<int>(verts.size() / 6);
+void ModelRenderer::uploadMesh(MeshBuffer& buffer, const std::vector<GLfloat>& verts, const int components) {
+    buffer.count = static_cast<int>(verts.size() / components);
     if(buffer.count == 0) return;
 
     buffer.vertices.bind();
@@ -444,7 +576,7 @@ void ModelRenderer::rebuildCache() {
 
     std::vector<GLfloat> grid_verts, axis_verts, element_verts, bc_verts, load_verts;
     std::vector<GLuint> grid_idx, axis_idx, element_idx, bc_idx, load_idx;
-    std::vector<GLfloat> bc_fill_verts, bar_verts, wall_verts, node_verts, mass_verts;
+    std::vector<GLfloat> bc_fill_verts, bar_verts, wall_verts, ground_verts, node_verts, mass_verts;
 
     const auto append_tube = [](std::vector<GLfloat>& verts, std::vector<GLuint>& indices, const QVector3D& a, const QVector3D& b, const QColor& color, const float brightness = 1.f) {
         if((b - a).lengthSquared() < static_cast<float>(1E-12)) return;
@@ -530,35 +662,27 @@ void ModelRenderer::rebuildCache() {
             p3 = QVector3D(x, a.y(), b.z());
         }
 
-        const auto normal = QVector3D::crossProduct(p1 - p0, p3 - p0).normalized();
-        const auto light = QVector3D(-.45f, .60f, .75f).normalized();
-        const auto shade = .68f + .32f * std::abs(QVector3D::dotProduct(normal, light));
-        const auto r = static_cast<float>(color.redF()) * shade;
-        const auto g = static_cast<float>(color.greenF()) * shade;
-        const auto bl = static_cast<float>(color.blueF()) * shade;
+        const auto normal = QVector3D::crossProduct(p1 - p0, p3 - p0);
+        if(normal.lengthSquared() < 1E-12f) return;
 
-        const auto push = [&](const QVector3D& p) {
-            wall_verts.emplace_back(p.x());
-            wall_verts.emplace_back(p.y());
-            wall_verts.emplace_back(p.z());
-            wall_verts.emplace_back(r);
-            wall_verts.emplace_back(g);
-            wall_verts.emplace_back(bl);
-        };
+        const auto n = normal.normalized();
+        const auto r = static_cast<float>(color.redF());
+        const auto g = static_cast<float>(color.greenF());
+        const auto bl = static_cast<float>(color.blueF());
 
-        push(p0);
-        push(p1);
-        push(p2);
-        push(p0);
-        push(p2);
-        push(p3);
+        appendSurfaceVertex(wall_verts, p0, n, r, g, bl);
+        appendSurfaceVertex(wall_verts, p1, n, r, g, bl);
+        appendSurfaceVertex(wall_verts, p2, n, r, g, bl);
+        appendSurfaceVertex(wall_verts, p0, n, r, g, bl);
+        appendSurfaceVertex(wall_verts, p2, n, r, g, bl);
+        appendSurfaceVertex(wall_verts, p3, n, r, g, bl);
     };
 
     // Elements
     element_verts.reserve(element_pool.size() * 44);
     element_idx.reserve(element_pool.size() * 6);
-    bar_verts.reserve(element_pool.size() * 216);
-    wall_verts.reserve(element_pool.size() * 36);
+    bar_verts.reserve(element_pool.size() * 760);
+    wall_verts.reserve(element_pool.size() * 60);
 
     for(const auto& [fst, snd] : element_pool) {
         if(snd.type == Database::Element::Type::Wall && !Switch.WALL) continue;
@@ -598,20 +722,20 @@ void ModelRenderer::rebuildCache() {
         for(auto I = 0; I < 4; ++I) append_tube(bc_verts, bc_idx, c.at(I), c.at((I + 1) % 4), Color.BC);
     };
     const auto add_bc_fill = [&](const std::array<QVector3D, 4>& c) {
-        const auto push = [&](const QVector3D& p, const float shade) {
-            bc_fill_verts.emplace_back(p.x());
-            bc_fill_verts.emplace_back(p.y());
-            bc_fill_verts.emplace_back(p.z());
-            bc_fill_verts.emplace_back(static_cast<float>(Color.BC.redF()) * shade);
-            bc_fill_verts.emplace_back(static_cast<float>(Color.BC.greenF()) * shade);
-            bc_fill_verts.emplace_back(static_cast<float>(Color.BC.blueF()) * shade);
-        };
-        push(c.at(0), 1.08f);
-        push(c.at(1), 1.04f);
-        push(c.at(2), .90f);
-        push(c.at(2), .90f);
-        push(c.at(3), .94f);
-        push(c.at(0), 1.08f);
+        const auto normal = QVector3D::crossProduct(c.at(1) - c.at(0), c.at(3) - c.at(0));
+        if(normal.lengthSquared() < 1E-12f) return;
+
+        const auto n = normal.normalized();
+        const auto r = static_cast<float>(Color.BC.redF());
+        const auto g = static_cast<float>(Color.BC.greenF());
+        const auto bl = static_cast<float>(Color.BC.blueF());
+
+        appendSurfaceVertex(bc_fill_verts, c.at(0), n, r, g, bl);
+        appendSurfaceVertex(bc_fill_verts, c.at(1), n, r, g, bl);
+        appendSurfaceVertex(bc_fill_verts, c.at(2), n, r, g, bl);
+        appendSurfaceVertex(bc_fill_verts, c.at(0), n, r, g, bl);
+        appendSurfaceVertex(bc_fill_verts, c.at(2), n, r, g, bl);
+        appendSurfaceVertex(bc_fill_verts, c.at(3), n, r, g, bl);
     };
 
     const auto& bc_size = Size.BC;
@@ -738,6 +862,29 @@ void ModelRenderer::rebuildCache() {
     }
     std::sort(m_element_labels.begin(), m_element_labels.end(), [](const LabelEntry& a, const LabelEntry& b) { return a.tag < b.tag; });
 
+    // Transparent ground plane that only shows the projected shadows.
+    if(!node_pool.empty()) {
+        const auto center = .5f * (m_scene_min + m_scene_max);
+        const auto half_extent = std::max(m_scene_radius * 1.8f, 1.f);
+        const auto ground_z = -std::max(m_scene_radius * .001f, 1E-3f);
+        const QVector3D p0(center.x() - half_extent, center.y() - half_extent, ground_z);
+        const QVector3D p1(center.x() + half_extent, center.y() - half_extent, ground_z);
+        const QVector3D p2(center.x() + half_extent, center.y() + half_extent, ground_z);
+        const QVector3D p3(center.x() - half_extent, center.y() + half_extent, ground_z);
+        const QVector3D zero_normal(0.f, 0.f, 0.f);
+        const QColor shadow_color(15, 23, 42);
+        const auto r = static_cast<float>(shadow_color.redF());
+        const auto g = static_cast<float>(shadow_color.greenF());
+        const auto bl = static_cast<float>(shadow_color.blueF());
+
+        appendSurfaceVertex(ground_verts, p0, zero_normal, r, g, bl);
+        appendSurfaceVertex(ground_verts, p1, zero_normal, r, g, bl);
+        appendSurfaceVertex(ground_verts, p2, zero_normal, r, g, bl);
+        appendSurfaceVertex(ground_verts, p0, zero_normal, r, g, bl);
+        appendSurfaceVertex(ground_verts, p2, zero_normal, r, g, bl);
+        appendSurfaceVertex(ground_verts, p3, zero_normal, r, g, bl);
+    }
+
     uploadTube(m_grid_tubes, grid_verts, grid_idx);
     uploadTube(m_axis_tubes, axis_verts, axis_idx);
     uploadTube(m_element_tubes, element_verts, element_idx);
@@ -746,8 +893,9 @@ void ModelRenderer::rebuildCache() {
     uploadMesh(m_bc_fill_mesh, bc_fill_verts);
     uploadMesh(m_bar_mesh, bar_verts);
     uploadMesh(m_wall_mesh, wall_verts);
-    uploadMesh(m_node_points, node_verts);
-    uploadMesh(m_mass_points, mass_verts);
+    uploadMesh(m_ground_mesh, ground_verts);
+    uploadMesh(m_node_points, node_verts, 6);
+    uploadMesh(m_mass_points, mass_verts, 6);
 
     m_cached_revision = model_ptr->getRevision();
     m_cached_color = Color;
@@ -793,8 +941,13 @@ void ModelRenderer::initializeGL() {
 
     m_fill_program = make_program(fillVertexSource, fillFragmentSource);
     m_fill_program->bindAttributeLocation("a_position", 0);
-    m_fill_program->bindAttributeLocation("a_color", 1);
+    m_fill_program->bindAttributeLocation("a_normal", 1);
+    m_fill_program->bindAttributeLocation("a_color", 2);
     if(!m_fill_program->link()) qWarning() << m_fill_program->log();
+
+    m_shadow_program = make_program(shadowVertexSource, shadowFragmentSource);
+    m_shadow_program->bindAttributeLocation("a_position", 0);
+    if(!m_shadow_program->link()) qWarning() << m_shadow_program->log();
 
     m_tube_mvp = m_tube_program->uniformLocation("u_mvp");
     m_tube_viewport = m_tube_program->uniformLocation("u_viewport");
@@ -811,6 +964,37 @@ void ModelRenderer::initializeGL() {
     m_fill_fog_range = m_fill_program->uniformLocation("u_fog_range");
     m_fill_fog_color = m_fill_program->uniformLocation("u_fog_color");
     m_fill_alpha = m_fill_program->uniformLocation("u_alpha");
+    m_fill_mode = m_fill_program->uniformLocation("u_mode");
+    m_fill_camera_pos = m_fill_program->uniformLocation("u_camera_pos");
+    m_fill_light_dir = m_fill_program->uniformLocation("u_light_dir");
+    m_fill_shadow_matrix = m_fill_program->uniformLocation("u_shadow_matrix");
+    m_fill_shadow_map = m_fill_program->uniformLocation("u_shadow_map");
+    m_fill_shadow_texel = m_fill_program->uniformLocation("u_shadow_texel");
+    m_fill_shadows_enabled = m_fill_program->uniformLocation("u_shadows_enabled");
+    m_fill_shadow_normal_offset = m_fill_program->uniformLocation("u_shadow_normal_offset");
+    m_fill_specular = m_fill_program->uniformLocation("u_specular");
+    m_shadow_mvp = m_shadow_program->uniformLocation("u_light_mvp");
+
+    m_shadow_fbo.reset();
+    if(QOpenGLFramebufferObject::hasOpenGLFramebufferObjects()) {
+        QOpenGLFramebufferObjectFormat format;
+        format.setAttachment(QOpenGLFramebufferObject::CombinedDepthStencil);
+        format.setInternalTextureFormat(GL_RGBA8);
+        format.setSamples(0);
+        auto fbo = std::make_unique<QOpenGLFramebufferObject>(shadow_map_size, shadow_map_size, format);
+        if(fbo->isValid()) {
+            glBindTexture(GL_TEXTURE_2D, fbo->texture());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            m_shadow_fbo = std::move(fbo);
+        }
+        else
+            qWarning() << "PB3D: shadow framebuffer is unavailable";
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
 
     const auto init_tube = [](TubeBuffer& b) {
         b.vertices.create();
@@ -831,20 +1015,25 @@ void ModelRenderer::initializeGL() {
     init_mesh(m_bc_fill_mesh);
     init_mesh(m_bar_mesh);
     init_mesh(m_wall_mesh);
+    init_mesh(m_ground_mesh);
     init_mesh(m_node_points);
     init_mesh(m_mass_points);
 }
 
 void ModelRenderer::paintGL() {
-    glClearColor(Color.BG.redF(), Color.BG.greenF(), Color.BG.blueF(), 1.f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    if(!model_ptr) return;
+    if(!model_ptr) {
+        glClearColor(Color.BG.redF(), Color.BG.greenF(), Color.BG.blueF(), 1.f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        return;
+    }
 
     if(cacheNeedsRebuild()) rebuildCache();
 
     setPlane();
     current_trans = getTransformation();
+    const auto view_matrix = getViewTransformation();
+    const auto camera_world = view_matrix.inverted().map(QVector3D(0.f, 0.f, 0.f));
+    const auto light_direction = sceneLightDirection();
 
     GLint viewport[4] = {0, 0, 1, 1};
     glGetIntegerv(GL_VIEWPORT, viewport);
@@ -859,6 +1048,68 @@ void ModelRenderer::paintGL() {
     const QVector3D fog_color(static_cast<float>(Color.BG.redF()), static_cast<float>(Color.BG.greenF()), static_cast<float>(Color.BG.blueF()));
     const QVector2D fog_range(fog_near, fog_far);
     const QVector2D viewport_size(viewport_w, viewport_h);
+
+    const auto shadows_ready = m_shadow_fbo && m_shadow_program && m_shadow_program->isLinked() && m_fill_program && m_fill_program->isLinked();
+    QMatrix4x4 light_mvp;
+    QMatrix4x4 shadow_matrix;
+    if(shadows_ready) {
+        const auto center = .5f * (m_scene_min + m_scene_max);
+        const auto light_distance = 2.5f * radius + 1.f;
+        const auto light_eye = center + light_direction * light_distance;
+        const auto light_up = std::fabs(light_direction.z()) > .95f ? QVector3D(0.f, 1.f, 0.f) : QVector3D(0.f, 0.f, 1.f);
+        QMatrix4x4 light_view;
+        light_view.setToIdentity();
+        light_view.lookAt(light_eye, center, light_up);
+        QMatrix4x4 light_proj;
+        light_proj.setToIdentity();
+        const auto half_extent = 1.25f * radius + .25f;
+        const auto near_plane = std::max(.01f, light_distance - 1.25f * radius);
+        const auto far_plane = std::max(near_plane + .1f, light_distance + 1.25f * radius);
+        light_proj.ortho(-half_extent, half_extent, -half_extent, half_extent, near_plane, far_plane);
+        light_mvp = light_proj * light_view;
+        shadow_matrix.setToIdentity();
+        shadow_matrix.translate(.5f, .5f, .5f);
+        shadow_matrix.scale(.5f, .5f, .5f);
+        shadow_matrix *= light_mvp;
+    }
+
+    if(shadows_ready) {
+        const auto widget_fbo = defaultFramebufferObject();
+        m_shadow_program->bind();
+        m_shadow_program->setUniformValue(m_shadow_mvp, light_mvp);
+        m_shadow_fbo->bind();
+        glViewport(0, 0, shadow_map_size, shadow_map_size);
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_DITHER);
+        glClearColor(1.f, 1.f, 1.f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        const auto draw_shadow_mesh = [&](MeshBuffer& buffer) {
+            if(buffer.count <= 0) return;
+
+            buffer.vertices.bind();
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(GLfloat), reinterpret_cast<void*>(0));
+            glDrawArrays(GL_TRIANGLES, 0, buffer.count);
+            glDisableVertexAttribArray(0);
+            buffer.vertices.release();
+        };
+
+        if(Switch.FRAME || Switch.BRACE) draw_shadow_mesh(m_bar_mesh);
+        if(Switch.WALL) draw_shadow_mesh(m_wall_mesh);
+
+        m_shadow_program->release();
+        glEnable(GL_DITHER);
+        glBindFramebuffer(GL_FRAMEBUFFER, widget_fbo);
+        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    }
+
+    glClearColor(Color.BG.redF(), Color.BG.greenF(), Color.BG.blueF(), 1.f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
@@ -902,6 +1153,47 @@ void ModelRenderer::paintGL() {
         buffer.vertices.release();
     };
 
+    const auto bind_fill_program = [&]() {
+        if(shadows_ready) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, m_shadow_fbo->texture());
+        }
+
+        m_fill_program->bind();
+        m_fill_program->setUniformValue(m_fill_mvp, current_trans);
+        m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
+        m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
+        m_fill_program->setUniformValue(m_fill_camera_pos, camera_world);
+        m_fill_program->setUniformValue(m_fill_light_dir, light_direction);
+        m_fill_program->setUniformValue(m_fill_shadow_matrix, shadow_matrix);
+        m_fill_program->setUniformValue(m_fill_shadow_map, 0);
+        const auto texel = 1.f / static_cast<float>(shadow_map_size);
+        m_fill_program->setUniformValue(m_fill_shadow_texel, QVector2D(texel, texel));
+        m_fill_program->setUniformValue(m_fill_shadows_enabled, shadows_ready ? 1.f : 0.f);
+    };
+
+    const auto draw_surface = [&](MeshBuffer& buffer, const float alpha, const float specular, const float normal_offset, const float mode) {
+        if(buffer.count <= 0) return;
+
+        m_fill_program->setUniformValue(m_fill_alpha, alpha);
+        m_fill_program->setUniformValue(m_fill_specular, specular);
+        m_fill_program->setUniformValue(m_fill_shadow_normal_offset, normal_offset);
+        m_fill_program->setUniformValue(m_fill_mode, mode);
+
+        buffer.vertices.bind();
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(GLfloat), reinterpret_cast<void*>(0));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(GLfloat), reinterpret_cast<void*>(6 * sizeof(GLfloat)));
+        glDrawArrays(GL_TRIANGLES, 0, buffer.count);
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        glDisableVertexAttribArray(2);
+        buffer.vertices.release();
+    };
+
     // Tubes: grid and axes first
     m_tube_program->bind();
     m_tube_program->setUniformValue(m_tube_mvp, current_trans);
@@ -915,21 +1207,11 @@ void ModelRenderer::paintGL() {
         draw_tube_buffer(m_axis_tubes, std::max(1.5f, 2.f * scale), true);
 
     // Filled BC pads (translucent)
-    m_fill_program->bind();
-    m_fill_program->setUniformValue(m_fill_mvp, current_trans);
-    m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
-    m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
-    m_fill_program->setUniformValue(m_fill_alpha, .62f);
     if(m_bc_fill_mesh.count > 0) {
-        m_bc_fill_mesh.vertices.bind();
-        glEnableVertexAttribArray(0);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(0));
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
-        glDrawArrays(GL_TRIANGLES, 0, m_bc_fill_mesh.count);
-        glDisableVertexAttribArray(0);
-        glDisableVertexAttribArray(1);
-        m_bc_fill_mesh.vertices.release();
+        bind_fill_program();
+        glDepthMask(GL_FALSE);
+        draw_surface(m_bc_fill_mesh, .58f, .12f, 0.f, 0.f);
+        glDepthMask(GL_TRUE);
     }
 
     // Tubes: model geometry
@@ -941,21 +1223,8 @@ void ModelRenderer::paintGL() {
 
     // Opaque rectangular bars for frame/brace elements
     if(m_bar_mesh.count > 0) {
-        m_fill_program->bind();
-        m_fill_program->setUniformValue(m_fill_mvp, current_trans);
-        m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
-        m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
-        m_fill_program->setUniformValue(m_fill_alpha, 1.f);
-
-        m_bar_mesh.vertices.bind();
-        glEnableVertexAttribArray(0);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(0));
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
-        glDrawArrays(GL_TRIANGLES, 0, m_bar_mesh.count);
-        glDisableVertexAttribArray(0);
-        glDisableVertexAttribArray(1);
-        m_bar_mesh.vertices.release();
+        bind_fill_program();
+        draw_surface(m_bar_mesh, 1.f, .62f, std::max(radius * .0015f, 1E-4f), 0.f);
     }
 
     // Point sprites: masses then nodes so the node marker sits on top
@@ -982,25 +1251,21 @@ void ModelRenderer::paintGL() {
     draw_points(m_mass_points, std::max(1.f, std::max(Size.MASS, 0.f) * scale));
     draw_points(m_node_points, std::max(1.f, std::max(Size.PT, 0.f) * scale));
 
+    // Projected shadows are blended onto the ground plane before the
+    // translucent walls are drawn on top.
+    if(shadows_ready && m_ground_mesh.count > 0 && camera_world.z() > 0.f) {
+        bind_fill_program();
+        glDepthMask(GL_FALSE);
+        draw_surface(m_ground_mesh, .24f, 0.f, 0.f, 1.f);
+        glDepthMask(GL_TRUE);
+    }
+
     // Translucent wall panels are drawn after opaque geometry so that depth
     // testing still hides the parts behind frames, nodes and other panels.
     if(m_wall_mesh.count > 0) {
-        m_fill_program->bind();
-        m_fill_program->setUniformValue(m_fill_mvp, current_trans);
-        m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
-        m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
-        m_fill_program->setUniformValue(m_fill_alpha, .42f);
-
+        bind_fill_program();
         glDepthMask(GL_FALSE);
-        m_wall_mesh.vertices.bind();
-        glEnableVertexAttribArray(0);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(0));
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
-        glDrawArrays(GL_TRIANGLES, 0, m_wall_mesh.count);
-        glDisableVertexAttribArray(0);
-        glDisableVertexAttribArray(1);
-        m_wall_mesh.vertices.release();
+        draw_surface(m_wall_mesh, .26f, .32f, 0.f, 0.f);
         glDepthMask(GL_TRUE);
     }
 

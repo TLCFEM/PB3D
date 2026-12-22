@@ -142,6 +142,7 @@ private:
     static float scaleSize(int);
 
 protected:
+    [[nodiscard]] QMatrix4x4 getViewTransformation() const;
     [[nodiscard]] QMatrix4x4 getTransformation() const;
 
     QMatrix4x4 current_trans;

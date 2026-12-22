@@ -20,6 +20,7 @@
 
 #include <PlotSetting.h>
 #include <QOpenGLBuffer>
+#include <QOpenGLFramebufferObject>
 #include <QOpenGLShaderProgram>
 #include <cstdint>
 #include <memory>
@@ -73,6 +74,8 @@ private:
     static const char* pointFragmentSource;
     static const char* fillVertexSource;
     static const char* fillFragmentSource;
+    static const char* shadowVertexSource;
+    static const char* shadowFragmentSource;
 
     Database* model_ptr = nullptr;
 
@@ -84,12 +87,15 @@ private:
     MeshBuffer m_bc_fill_mesh;
     MeshBuffer m_bar_mesh;
     MeshBuffer m_wall_mesh;
+    MeshBuffer m_ground_mesh;
     MeshBuffer m_node_points;
     MeshBuffer m_mass_points;
 
     std::unique_ptr<QOpenGLShaderProgram> m_tube_program = nullptr;
     std::unique_ptr<QOpenGLShaderProgram> m_point_program = nullptr;
     std::unique_ptr<QOpenGLShaderProgram> m_fill_program = nullptr;
+    std::unique_ptr<QOpenGLShaderProgram> m_shadow_program = nullptr;
+    std::unique_ptr<QOpenGLFramebufferObject> m_shadow_fbo = nullptr;
 
     int m_tube_mvp = -1;
     int m_tube_viewport = -1;
@@ -104,6 +110,16 @@ private:
     int m_fill_fog_range = -1;
     int m_fill_fog_color = -1;
     int m_fill_alpha = -1;
+    int m_fill_mode = -1;
+    int m_fill_camera_pos = -1;
+    int m_fill_light_dir = -1;
+    int m_fill_shadow_matrix = -1;
+    int m_fill_shadow_map = -1;
+    int m_fill_shadow_texel = -1;
+    int m_fill_shadows_enabled = -1;
+    int m_fill_shadow_normal_offset = -1;
+    int m_fill_specular = -1;
+    int m_shadow_mvp = -1;
 
     QPoint m_last_pos;
     QPoint m_right_press_pos;
@@ -144,7 +160,7 @@ private:
     void paintLabels();
 
     static void uploadTube(TubeBuffer&, const std::vector<GLfloat>&, const std::vector<GLuint>&);
-    static void uploadMesh(MeshBuffer&, const std::vector<GLfloat>&);
+    static void uploadMesh(MeshBuffer&, const std::vector<GLfloat>&, int components = 9);
 
     bool projectToScreen(const QVector3D&, QPointF&) const;
 
