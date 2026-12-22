@@ -21,7 +21,7 @@
 #include <Database.h>
 #include <QMainWindow>
 #include <QProcess>
-#include <optional>
+#include <QVector>
 
 QT_BEGIN_NAMESPACE
 
@@ -114,7 +114,7 @@ private:
     Ui::ModelBuilder* ui;
     Database model;
 
-    std::optional<Database> undo_state;
+    QVector<Database> undo_stack;
 
     QVector<int> highlighted_node = QVector<int>(4, 0);
     QVector<int> highlighted_group = QVector<int>();

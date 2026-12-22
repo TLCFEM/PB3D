@@ -157,14 +157,14 @@ void ModelBuilder::onCanvasModelChanged() {
 
 void ModelBuilder::onCanvasModelAboutToDelete() { saveUndoState(); }
 
-void ModelBuilder::saveUndoState() { undo_state = model; }
+void ModelBuilder::saveUndoState() { undo_stack.append(model); }
 
 void ModelBuilder::finishDeletion() {
-    if(undo_state && model.getRevision() == undo_state->getRevision()) undo_state.reset();
+    if(!undo_stack.isEmpty() && model.getRevision() == undo_stack.last().getRevision()) undo_stack.removeLast();
     updateUndoAction();
 }
 
-void ModelBuilder::updateUndoAction() const { ui->actionUndo_last_deletion->setEnabled(undo_state.has_value()); }
+void ModelBuilder::updateUndoAction() const { ui->actionUndo_last_deletion->setEnabled(!undo_stack.isEmpty()); }
 
 ModelBuilder::~ModelBuilder() { delete ui; }
 
@@ -318,10 +318,10 @@ void ModelBuilder::saveScreenshot() {
 }
 
 void ModelBuilder::undoLastDeletion() {
-    if(!undo_state) return;
+    if(undo_stack.isEmpty()) return;
 
-    model.replaceWith(std::move(*undo_state));
-    undo_state.reset();
+    auto snapshot = undo_stack.takeLast();
+    model.replaceWith(std::move(snapshot));
 
     resetHighlightState();
     refreshModelView();
@@ -399,7 +399,7 @@ void ModelBuilder::openFile() {
     saved_file_name = filename.at(0);
     saved = true;
 
-    undo_state.reset();
+    undo_stack.clear();
     resetHighlightState();
     refreshModelView();
 
@@ -1130,7 +1130,7 @@ void ModelBuilder::on_reset_model_clicked() {
     if(!maybeSaveChanges()) return;
 
     model.replaceWith(Database());
-    undo_state.reset();
+    undo_stack.clear();
 
     saved_file_name.clear();
 
