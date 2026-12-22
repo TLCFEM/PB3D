@@ -1,4 +1,4 @@
-name: Dev
+name: Build and Release
 on:
   push:
   pull_request:
@@ -6,10 +6,10 @@ permissions:
   contents: write
 
 jobs:
-  windows-dev:
+  build-windows:
     runs-on: windows-2022
     steps:
-      - name: Clone
+      - name: Checkout repository
         uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -18,26 +18,26 @@ jobs:
         with:
           version: '6.10.*'
           arch: win64_msvc2022_64
-      - name: Setup MSVC
+      - name: Configure MSVC
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Setup WinLibs
+      - name: Install MinGW toolchain
         uses: bwoodsend/setup-winlibs-action@v1
-      - name: Build GUI
+      - name: Build Windows GUI
         shell: pwsh
         run: |
           mkdir build
           cd build
           qmake -config release ../src/PB3D.pro
           nmake
-      - name: Build Cores
+      - name: Build and test analysis cores
         shell: pwsh
         run: |
           cmake -S . -B build-core -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DPB3D_STATIC=ON
           cmake --build build-core
           ctest --test-dir build-core --output-on-failure
-      - name: Package
+      - name: Package Windows application
         shell: pwsh
         run: |
           mkdir deploy
@@ -49,20 +49,20 @@ jobs:
           Copy-Item build-core\core\cpp\pb3d-solver-cpp.exe deploy\pb3d-solver-cpp.exe
           Copy-Item example deploy\example -Recurse
           Compress-Archive -Path deploy\* -DestinationPath PB3D-Windows.zip
-      - name: Upload
+      - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
         with:
           name: PB3D-Windows
           path: PB3D-Windows.zip
 
-  linux-dev:
+  build-linux:
     runs-on: ubuntu-24.04
     steps:
-      - name: Clone
+      - name: Checkout repository
         uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Install System Dependencies
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake gfortran libgl1-mesa-dev libglu1-mesa-dev libglut-dev libfuse2t64
@@ -70,18 +70,18 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.10.*'
-      - name: Build Cores
+      - name: Build and test analysis cores
         run: |
           cmake -S . -B build-core -DCMAKE_BUILD_TYPE=Release -DPB3D_STATIC=ON
           cmake --build build-core -j"$(nproc)"
           ctest --test-dir build-core --output-on-failure
-      - name: Build GUI
+      - name: Build Linux GUI
         run: |
           mkdir build
           cd build
           qmake ../src/PB3D.pro
           make -j"$(nproc)"
-      - name: Package
+      - name: Package Linux application
         run: |
           wget -q https://github.com/probonopd/linuxdeployqt/releases/download/continuous/linuxdeployqt-continuous-x86_64.AppImage
           chmod +x linuxdeployqt-continuous-x86_64.AppImage
@@ -96,34 +96,34 @@ jobs:
           ../linuxdeployqt-continuous-x86_64.AppImage PB3D -bundle-non-qt-libs -unsupported-allow-new-glibc -no-translations -qmake="$QMAKE_BIN"
           cd ..
           tar -czf PB3D-Linux.tar.gz -C deploy .
-      - name: Upload
+      - name: Upload Linux artifact
         uses: actions/upload-artifact@v7
         with:
           name: PB3D-Linux
           path: PB3D-Linux.tar.gz
 
-  release:
+  publish-release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/master')
-    needs: [windows-dev, linux-dev]
+    needs: [build-windows, build-linux]
     runs-on: ubuntu-24.04
     # Rapid pushes start several release jobs at once. They all replace the
     # assets of the same "continuous" release, so serialise them instead of
     # letting them delete and upload the same files concurrently.
     concurrency:
-      group: release-continuous
+      group: publish-release-continuous
       cancel-in-progress: false
     steps:
-      - name: Download Windows Package
+      - name: Download Windows artifact
         uses: actions/download-artifact@v8
         with:
           name: PB3D-Windows
           path: artifacts/windows
-      - name: Download Linux Package
+      - name: Download Linux artifact
         uses: actions/download-artifact@v8
         with:
           name: PB3D-Linux
           path: artifacts/linux
-      - name: Release Windows Package
+      - name: Publish Windows release asset
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
@@ -134,7 +134,7 @@ jobs:
           release_body: Continuous release from the automatic CI/CD pipeline.
           prerelease: false
           overwrite: true
-      - name: Release Linux Package
+      - name: Publish Linux release asset
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}

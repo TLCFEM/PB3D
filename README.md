@@ -2,7 +2,7 @@
 
 **This application is licensed under GNU GPLv3 except for the logo of the University of Canterbury (`UC.ico` and `UCBLACK.svg`).**
 
-[![Build status](https://github.com/TLCFEM/PB3D/actions/workflows/dev.yml/badge.svg)](https://github.com/TLCFEM/PB3D/actions/workflows/dev.yml)
+[![Build status](https://github.com/TLCFEM/PB3D/actions/workflows/build.yml/badge.svg)](https://github.com/TLCFEM/PB3D/actions/workflows/build.yml)
 
 ---
 

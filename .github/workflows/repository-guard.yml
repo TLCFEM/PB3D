@@ -4,9 +4,9 @@ jobs:
     permissions: {}
     runs-on: ubuntu-slim
     steps:
-      - name: Repository guard
+      - name: Check repository
         run: echo "Hello, World!"
     timeout-minutes: 5
-name: 'Internal: Guard'
+name: Repository Guard
 'on':
   workflow_call: null

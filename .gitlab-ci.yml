@@ -10,9 +10,9 @@ variables:
 stages:
   - build
 
-build-cores:
+build-analysis-cores:
   stage: build
-  resource_group: ${CI_COMMIT_REF_SLUG}-cores
+  resource_group: ${CI_COMMIT_REF_SLUG}-analysis-cores
   cache:
     key: ccache
     paths:
@@ -26,9 +26,9 @@ build-cores:
     - ctest --test-dir build-core --output-on-failure
     - ccache --show-stats
 
-build-gui:
+build-gui-application:
   stage: build
-  resource_group: ${CI_COMMIT_REF_SLUG}-gui
+  resource_group: ${CI_COMMIT_REF_SLUG}-gui-application
   variables:
     GIT_SUBMODULE_STRATEGY: none
   before_script:
