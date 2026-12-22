@@ -82,17 +82,17 @@ function(pb3d_add_deck_test name target deck)
 endfunction()
 
 # ---------------------------------------------------------------------------
-# Analysis cores.  Each sub-project produces an executable called PB3D.CORE in
-# its own build subdirectory (build/core and build/core.cpp), mirroring the
-# source layout.
+# Analysis cores.  Each sub-project produces an executable called PB3D.CORE
+# in its own build subdirectory (build/core.fortran and build/core.cpp),
+# mirroring the source layout.
 # ---------------------------------------------------------------------------
 if(PB3D_BUILD_FORTRAN)
     if(CMAKE_Fortran_COMPILER)
-        add_subdirectory(core)
+        add_subdirectory(core.fortran)
     else()
         message(
             WARNING
-                "PB3D_BUILD_FORTRAN is ON but no Fortran compiler was found; skipping core/"
+                "PB3D_BUILD_FORTRAN is ON but no Fortran compiler was found; skipping core.fortran/"
         )
     endif()
 endif()

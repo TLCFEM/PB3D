@@ -79,9 +79,9 @@ Whenever the model is changed, please remember to save the model to the new file
 ### Build The Analysis Cores
 
 The repository is configured with CMake.  The original Fortran analysis core
-(`core/`) and the C++20 translation (`core.cpp/`) are two sub-projects of one
-top-level project; Eigen is vendored as the `extern/eigen` submodule, which
-tracks upstream `master`.
+(`core.fortran/`) and the C++20 translation (`core.cpp/`) are two sub-projects
+of one top-level project; Eigen is vendored as the `extern/eigen` submodule,
+which tracks upstream `master`.
 
 Clone the repository with its submodule, or fetch it in an existing checkout:
 
@@ -98,8 +98,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-This produces `build/core/PB3D.CORE` (Fortran) and `build/core.cpp/PB3D.CORE`
-(C++), each in the subdirectory matching its sources.  Useful options:
+This produces `build/core.fortran/PB3D.CORE` (Fortran) and
+`build/core.cpp/PB3D.CORE` (C++), each in the subdirectory matching its
+sources.  Useful options:
 
 | option | effect |
 | --- | --- |
@@ -114,7 +115,7 @@ smoke test.
 The CMake files are formatted with `cmakefmt`, configured by `.cmakefmt.yaml`:
 
 ```bash
-cmakefmt --in-place CMakeLists.txt core core.cpp
+cmakefmt --in-place CMakeLists.txt core.fortran core.cpp
 ```
 
 The Fortran target adds `-ffixed-line-length-none`.  The source needs it: the
