@@ -79,9 +79,9 @@ Whenever the model is changed, please remember to save the model to the new file
 ### Build The Analysis Cores
 
 The repository is configured with CMake.  The original Fortran analysis core
-(`core.fortran/`) and the C++20 translation (`core.cpp/`) are two sub-projects
-of one top-level project; Eigen is vendored as the `extern/eigen` submodule,
-which tracks upstream `master`.
+(`core/fortran/`) and the C++20 translation (`core/cpp/`) are two sub-projects
+of one top-level project; Eigen is vendored as the `core/cpp/extern/eigen`
+submodule, which tracks upstream `master`.
 
 Clone the repository with its submodule, or fetch it in an existing checkout:
 
@@ -98,8 +98,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-This produces `build/core.fortran/pb3d-solver-fortran` (Fortran) and
-`build/core.cpp/pb3d-solver-cpp` (C++), each in the subdirectory matching its
+This produces `build/core/fortran/pb3d-solver-fortran` (Fortran) and
+`build/core/cpp/pb3d-solver-cpp` (C++), each in the subdirectory matching its
 sources.  Useful options:
 
 | option | effect |
@@ -107,7 +107,7 @@ sources.  Useful options:
 | `-DPB3D_BUILD_FORTRAN=OFF` | skip the Fortran core |
 | `-DPB3D_BUILD_CPP=OFF` | skip the C++ core |
 | `-DPB3D_STATIC=ON` | link statically, so no compiler runtime libraries are needed on the target machine |
-| `-DPB3D_EIGEN_DIR=<dir>` | use another Eigen tree instead of `extern/eigen` |
+| `-DPB3D_EIGEN_DIR=<dir>` | use another Eigen tree instead of `core/cpp/extern/eigen` |
 
 `ctest --test-dir build` runs both cores on `example/NEW.BOXHOUSE.IN` as a
 smoke test.
@@ -115,14 +115,14 @@ smoke test.
 The CMake files are formatted with `cmakefmt`, configured by `.cmakefmt.yaml`:
 
 ```bash
-cmakefmt --in-place CMakeLists.txt core.fortran core.cpp
+cmakefmt --in-place CMakeLists.txt core/fortran core/cpp/CMakeLists.txt
 ```
 
 The Fortran target adds `-ffixed-line-length-none`.  The source needs it: the
 wall tangent stiffness is written past column 72, and a default fixed-form
 build would silently drop the tail of that statement and zero the wall bending
 stiffness.  The CMake build also compiles it with `-O2` in `Release`, which is
-what the reference outputs in `core.cpp/README.md` were compared against.
+what the reference outputs in `core/cpp/README.md` were compared against.
 
 ### Rendering Settings
 

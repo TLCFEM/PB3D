@@ -1,4 +1,4 @@
-[submodule "extern/eigen"]
-	path = extern/eigen
+[submodule "core/cpp/extern/eigen"]
+	path = core/cpp/extern/eigen
 	url = https://gitlab.com/libeigen/eigen.git
 	branch = master

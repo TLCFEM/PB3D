@@ -1,6 +1,7 @@
 # Formatting for the CMake build files, applied from the repository root with
-#   cmakefmt --in-place CMakeLists.txt core core.cpp
-# The vendored Eigen tree under extern/ is third-party code and is left alone.
+#   cmakefmt --in-place CMakeLists.txt core/fortran core/cpp/CMakeLists.txt
+# The vendored Eigen tree under core/cpp/extern/ is third-party code and is
+# left alone.
 format:
   # Match .clang-format, which uses four-space indentation.
   tab_size: 4

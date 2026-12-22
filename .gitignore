@@ -8,8 +8,8 @@ src/PB3D.pro.user
 src/PB3D_*
 src/.qmake.stash
 src/ui_*
-core.fortran/pb3d-solver-fortran
-core.fortran/pb3d-solver-fortran.exe
-core.fortran/*.mod
-core.fortran/*.o
+core/fortran/pb3d-solver-fortran
+core/fortran/pb3d-solver-fortran.exe
+core/fortran/*.mod
+core/fortran/*.o
 *.u2d

@@ -24,15 +24,18 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # ---------------------------------------------------------------------------
-# Eigen, from the extern/eigen submodule (tracking upstream master).  A system
-# installation is used as a fallback when the submodule has not been cloned.
+# Eigen, from the core/cpp/extern/eigen submodule (tracking upstream master).
+# A system installation is used as a fallback when the submodule has not been
+# cloned.
 # ---------------------------------------------------------------------------
-set(PB3D_EIGEN_DIR "" CACHE PATH "Eigen source tree (default: extern/eigen)")
+set(PB3D_EIGEN_DIR ""
+    CACHE PATH "Eigen source tree (default: core/cpp/extern/eigen)"
+)
 
 if(PB3D_EIGEN_DIR)
     set(_pb3d_eigen "${PB3D_EIGEN_DIR}")
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/eigen/Eigen/Dense")
-    set(_pb3d_eigen "${CMAKE_CURRENT_SOURCE_DIR}/extern/eigen")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/extern/eigen/Eigen/Dense")
+    set(_pb3d_eigen "${CMAKE_CURRENT_SOURCE_DIR}/core/cpp/extern/eigen")
 endif()
 
 if(_pb3d_eigen)
@@ -83,20 +86,20 @@ endfunction()
 
 # ---------------------------------------------------------------------------
 # Analysis cores.  The sub-projects produce pb3d-solver-fortran and
-# pb3d-solver-cpp in build/core.fortran and build/core.cpp respectively,
+# pb3d-solver-cpp in build/core/fortran and build/core/cpp respectively,
 # mirroring the source layout.
 # ---------------------------------------------------------------------------
 if(PB3D_BUILD_FORTRAN)
     if(CMAKE_Fortran_COMPILER)
-        add_subdirectory(core.fortran)
+        add_subdirectory(core/fortran)
     else()
         message(
             WARNING
-                "PB3D_BUILD_FORTRAN is ON but no Fortran compiler was found; skipping core.fortran/"
+                "PB3D_BUILD_FORTRAN is ON but no Fortran compiler was found; skipping core/fortran/"
         )
     endif()
 endif()
 
 if(PB3D_BUILD_CPP)
-    add_subdirectory(core.cpp)
+    add_subdirectory(core/cpp)
 endif()

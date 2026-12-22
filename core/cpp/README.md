@@ -1,7 +1,7 @@
 # PB3D core in C++20
 
 A modern C++20 translation of the original Fortran 77 solver in
-`../core.fortran/PB3D.CORE.for`, using Eigen for linear algebra.
+`../fortran/PB3D.CORE.for`, using Eigen for linear algebra.
 
 The program reads the same `.IN` files and writes the same `PB3D-*.OUT`
 files (including the Fortran edit-descriptor layout), so existing input
@@ -17,12 +17,12 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target pb3d-cpp -j
 ```
 
-The executable is written to `build/core.cpp/pb3d-solver-cpp`, mirroring the
-source tree; the Fortran core writes `build/core.fortran/pb3d-solver-fortran`.
+The executable is written to `build/core/cpp/pb3d-solver-cpp`, mirroring the
+source tree; the Fortran core writes `build/core/fortran/pb3d-solver-fortran`.
 Add `-DPB3D_STATIC=ON` to link statically, and `-DPB3D_BUILD_FORTRAN=OFF` to
 skip the Fortran core.
 
-Eigen comes from the `extern/eigen` submodule
+Eigen comes from the `core/cpp/extern/eigen` submodule
 (`git submodule update --init`); a system Eigen installation is used as a
 fallback when the submodule is absent, and `-DPB3D_EIGEN_DIR=<dir>` points at
 another copy.
@@ -32,7 +32,7 @@ accelerogram files:
 
 ```sh
 cd some-run-directory
-/path/to/build/core.cpp/pb3d-solver-cpp NEW.BOXHOUSE.IN
+/path/to/build/core/cpp/pb3d-solver-cpp NEW.BOXHOUSE.IN
 ```
 
 ## Layout
