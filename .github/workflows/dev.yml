@@ -107,10 +107,10 @@ jobs:
     needs: [windows-dev, linux-dev]
     runs-on: ubuntu-24.04
     # Rapid pushes start several release jobs at once. They all replace the
-    # assets of the same "latest" release, so serialise them instead of
+    # assets of the same "continuous" release, so serialise them instead of
     # letting them delete and upload the same files concurrently.
     concurrency:
-      group: release-latest
+      group: release-continuous
       cancel-in-progress: false
     steps:
       - name: Download Windows Package
@@ -129,7 +129,9 @@ jobs:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: artifacts/windows/PB3D-Windows.zip
           asset_name: PB3D-Windows.zip
-          tag: latest
+          tag: continuous
+          release_name: Continuous
+          release_body: Continuous release from the automatic CI/CD pipeline.
           prerelease: false
           overwrite: true
       - name: Release Linux Package
@@ -138,6 +140,8 @@ jobs:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: artifacts/linux/PB3D-Linux.tar.gz
           asset_name: PB3D-Linux.tar.gz
-          tag: latest
+          tag: continuous
+          release_name: Continuous
+          release_body: Continuous release from the automatic CI/CD pipeline.
           prerelease: false
           overwrite: true
