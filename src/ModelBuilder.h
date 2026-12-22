@@ -31,11 +31,16 @@ namespace Ui {
 
 QT_END_NAMESPACE
 
+class QCloseEvent;
+
 class ModelBuilder final : public QMainWindow {
     Q_OBJECT
 public:
     explicit ModelBuilder(QWidget* = nullptr);
     ~ModelBuilder() override;
+
+protected:
+    void closeEvent(QCloseEvent*) override;
 
 public slots:
     void highlightNode(const QString&, int);
@@ -58,8 +63,8 @@ private slots:
     void on_box_element_currentTextChanged(const QString&);
     void on_box_element_type_currentTextChanged(const QString&);
     void on_box_frame_section_textHighlighted(const QString&);
-    void on_box_load_type_currentTextChanged(const QString&) const;
-    void on_box_modify_type_currentIndexChanged(int) const;
+    void on_box_load_type_currentTextChanged(const QString&);
+    void on_box_modify_type_currentIndexChanged(int);
     void on_box_section_2_textHighlighted(const QString&);
     void on_box_section_textHighlighted(const QString&);
     void on_box_unit_currentIndexChanged(int);
@@ -83,7 +88,7 @@ private slots:
     void on_input_absu_textChanged(const QString&);
     void on_input_absx_textChanged(const QString&);
     void on_input_damping_textChanged(const QString&);
-    void on_input_frame_section_tag_textChanged(const QString&) const;
+    void on_input_frame_section_tag_textChanged(const QString&);
     void on_input_period_textChanged(const QString&);
     void on_input_qfx_textChanged(const QString&);
     void on_input_qfy_textChanged(const QString&);
@@ -94,7 +99,7 @@ private slots:
     void on_input_relu_textChanged(const QString&);
     void on_input_relx_textChanged(const QString&);
     void on_input_scale_textChanged(const QString&);
-    void on_input_wall_section_tag_textChanged(const QString&) const;
+    void on_input_wall_section_tag_textChanged(const QString&);
     void on_reset_model_clicked();
     void on_box_element_textHighlighted(const QString&);
     void on_check_accx_clicked(bool);
@@ -120,12 +125,17 @@ private:
     void updateElementList() const;
 
     void updateAnalysisSetting() const;
+    void refreshModelView();
+    void resetHighlightState();
+    void updateWindowTitle();
+    void markDirty();
+    bool maybeSaveChanges();
 
     void saveUndoState();
     void finishDeletion();
     void updateUndoAction() const;
 
     QString saved_file_name;
-    bool saved = false;
+    bool saved = true;
 };
 #endif // MODELBUILDER_H

@@ -1233,7 +1233,7 @@ void ModelRenderer::paintGL() {
     m_tube_program->setUniformValue(m_tube_fog_range, fog_range);
     m_tube_program->setUniformValue(m_tube_fog_color, fog_color);
 
-    if(Switch.AXIS && Switch.GRID && Size.GRID_NUM > 0 && Size.GRID > 0.f)
+    if(Switch.GRID && Size.GRID_NUM > 0 && Size.GRID > 0.f)
         draw_tube_buffer(m_grid_tubes, std::max(1.f, scale), false);
     if(Switch.AXIS)
         draw_tube_buffer(m_axis_tubes, std::max(1.5f, 2.f * scale), true);
@@ -1316,14 +1316,14 @@ void ModelRenderer::paintGL() {
     glDisable(GL_DEPTH_TEST);
 
     // 6. Boundary conditions
-    if(m_bc_fill_mesh.count > 0) {
-        bind_fill_program();
-        glDepthMask(GL_FALSE);
-        draw_surface(m_bc_fill_mesh, .58f, .12f, 0.f, 0.f);
-        glDepthMask(GL_TRUE);
-    }
-
     if(Switch.BC) {
+        if(m_bc_fill_mesh.count > 0) {
+            bind_fill_program();
+            glDepthMask(GL_FALSE);
+            draw_surface(m_bc_fill_mesh, .58f, .12f, 0.f, 0.f);
+            glDepthMask(GL_TRUE);
+        }
+
         m_tube_program->bind();
         draw_tube_buffer(m_bc_tubes, line_width, true);
     }
@@ -1667,6 +1667,10 @@ void ModelRenderer::showContextMenu(const QPoint& pos, const PickedObject& picke
     QAction* delete_action = menu.addAction(is_node ? tr("Delete Node %1").arg(picked.tag) : tr("Delete Element %1").arg(picked.tag));
 
     if(menu.exec(mapToGlobal(pos)) != delete_action) return;
+
+    // Make sure the object still exists before recording an undo snapshot.
+    const auto exists = is_node ? model_ptr->getNodePool().count(picked.tag) != 0 : model_ptr->getElementPool().count(picked.tag) != 0;
+    if(!exists) return;
 
     emit modelAboutToDelete();
     const auto removed = is_node ? model_ptr->removeNode(picked.tag) : model_ptr->removeElement(picked.tag);

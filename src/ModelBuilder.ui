@@ -1387,7 +1387,7 @@
               <item row="0" column="4" alignment="Qt::AlignHCenter">
                <widget class="QLabel" name="label_repeatx">
                 <property name="text">
-                 <string>Repear I</string>
+                 <string>Repeat I</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignCenter</set>
@@ -1483,7 +1483,7 @@
                 <item>
                  <widget class="QPushButton" name="button_add_bc">
                   <property name="toolTip">
-                   <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Toggle checked/unchecked to add/remove boundary conditions&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   <string>Add the selected restraints to the chosen nodes.</string>
                   </property>
                   <property name="text">
                    <string>Add</string>
@@ -1493,7 +1493,7 @@
                 <item>
                  <widget class="QPushButton" name="button_clear_bc">
                   <property name="toolTip">
-                   <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Toggle checked/unchecked to add/remove boundary conditions&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   <string>Remove all boundary conditions from the model.</string>
                   </property>
                   <property name="text">
                    <string>Clear All</string>
@@ -1574,7 +1574,7 @@
                    </sizepolicy>
                   </property>
                   <property name="toolTip">
-                   <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Leave empty to remove&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   <string>Apply the selected load, displacement or mass to the current node pattern.</string>
                   </property>
                   <property name="text">
                    <string>Add</string>
@@ -1609,7 +1609,7 @@
                    </sizepolicy>
                   </property>
                   <property name="toolTip">
-                   <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Leave empty to remove&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+                   <string>Clear the selected load, displacement or mass from every node.</string>
                   </property>
                   <property name="text">
                    <string>Clear All</string>
@@ -1936,50 +1936,65 @@
               <item row="3" column="1">
                <widget class="QSpinBox" name="input_qfx">
                 <property name="minimum">
-                 <number>1</number>
+                 <number>2</number>
                 </property>
                 <property name="value">
                  <number>5</number>
+                </property>
+                <property name="maximum">
+                 <number>16</number>
                 </property>
                </widget>
               </item>
               <item row="3" column="2">
                <widget class="QSpinBox" name="input_qfy">
                 <property name="minimum">
-                 <number>1</number>
+                 <number>2</number>
                 </property>
                 <property name="value">
                  <number>5</number>
+                </property>
+                <property name="maximum">
+                 <number>16</number>
                 </property>
                </widget>
               </item>
               <item row="3" column="3">
                <widget class="QSpinBox" name="input_qfz">
                 <property name="minimum">
-                 <number>1</number>
+                 <number>2</number>
                 </property>
                 <property name="value">
                  <number>5</number>
+                </property>
+                <property name="maximum">
+                 <number>16</number>
                 </property>
                </widget>
               </item>
               <item row="4" column="1">
                <widget class="QSpinBox" name="input_qwx">
                 <property name="minimum">
-                 <number>1</number>
+                 <number>2</number>
                 </property>
                 <property name="value">
                  <number>5</number>
+                </property>
+                <property name="maximum">
+                 <number>16</number>
                 </property>
                </widget>
               </item>
               <item row="4" column="2">
                <widget class="QSpinBox" name="input_qwy">
                 <property name="minimum">
-                 <number>1</number>
+                 <number>2</number>
                 </property>
                 <property name="value">
-                 <number>5</number>
+                 <number>9</number>
+                </property>
+                <property name="maximum">
+                 <number>16</number>
                 </property>
                </widget>
               </item>
@@ -2238,6 +2253,36 @@
                 </property>
                </widget>
               </item>
+              <item row="2" column="0">
+               <widget class="QCheckBox" name="plot_grid">
+                <property name="text">
+                 <string>Grid</string>
+                </property>
+                <property name="checked">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QCheckBox" name="plot_bc">
+                <property name="text">
+                 <string>BC</string>
+                </property>
+                <property name="checked">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="2">
+               <widget class="QCheckBox" name="plot_load">
+                <property name="text">
+                 <string>Load</string>
+                </property>
+                <property name="checked">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
              </layout>
             </item>
            </layout>
@@ -2371,7 +2416,7 @@
                  <number>600</number>
                 </property>
                 <property name="value">
-                 <number>1000</number>
+                 <number>4642</number>
                 </property>
                 <property name="orientation">
                  <enum>Qt::Horizontal</enum>
@@ -2421,7 +2466,7 @@
                  <number>1</number>
                 </property>
                 <property name="value">
-                 <number>2</number>
+                 <number>5</number>
                 </property>
                 <property name="orientation">
                  <enum>Qt::Horizontal</enum>
@@ -2471,7 +2516,7 @@
                  <number>1</number>
                 </property>
                 <property name="value">
-                 <number>16</number>
+                 <number>15</number>
                 </property>
                 <property name="orientation">
                  <enum>Qt::Horizontal</enum>
@@ -3064,42 +3109,18 @@
    <extends>QOpenGLWidget</extends>
    <header>ModelRenderer.h</header>
    <slots>
-    <slot>highlightElement(QString)</slot>
-    <slot>highlightNode(QString)</slot>
-    <slot>resetModel()</slot>
     <slot>resetView()</slot>
     <slot>setColorBG()</slot>
     <slot>setColorNode()</slot>
     <slot>setColorElement()</slot>
+    <slot>setColorTruss()</slot>
     <slot>setColorHighlight()</slot>
     <slot>setColorGrid()</slot>
     <slot>setColorBC()</slot>
     <slot>setColorLoad()</slot>
+    <slot>setColorMass()</slot>
+    <slot>setColorWall()</slot>
     <slot>setSizeGridNumber(int)</slot>
-    <slot>setSizeAxis(float)</slot>
-    <slot>setSizeGrid(float)</slot>
-    <slot>setSizePoint(float)</slot>
-    <slot>setSizeLineWidth(float)</slot>
-    <slot>setSizeBC(float)</slot>
-    <slot>setSizeLoad(float)</slot>
-    <slot>setSizeXShift(float)</slot>
-    <slot>setSizeYShift(float)</slot>
-    <slot>setSizeZShift(float)</slot>
-    <slot>setSwitchAxis(bool)</slot>
-    <slot>setSwitchGrid(bool)</slot>
-    <slot>setSwitchNodeLabel(bool)</slot>
-    <slot>setSwitchElementLabel(bool)</slot>
-    <slot>setSwitchBC(bool)</slot>
-    <slot>setSwitchLoad(bool)</slot>
-    <slot>setViewXR(float)</slot>
-    <slot>setViewYR(float)</slot>
-    <slot>setViewZR(float)</slot>
-    <slot>setViewXT(float)</slot>
-    <slot>setViewYT(float)</slot>
-    <slot>setViewZT(float)</slot>
-    <slot>setViewFOV(int)</slot>
-    <slot>setViewNearPlane(float)</slot>
-    <slot>setViewFarPlane(float)</slot>
     <slot>setSizeAxis(int)</slot>
     <slot>setSizeGrid(int)</slot>
     <slot>setSizePoint(int)</slot>
@@ -3109,15 +3130,25 @@
     <slot>setSizeXShift(int)</slot>
     <slot>setSizeYShift(int)</slot>
     <slot>setSizeZShift(int)</slot>
-    <slot>setSizeElementAxis(int)</slot>
-    <slot>setSwitchElementAxis(bool)</slot>
-    <slot>setColorMass()</slot>
     <slot>setSizeMass(int)</slot>
-    <slot>setColorTruss()</slot>
-    <slot>setColorWall()</slot>
+    <slot>setSwitchAxis(bool)</slot>
+    <slot>setSwitchGrid(bool)</slot>
+    <slot>setSwitchNodeLabel(bool)</slot>
+    <slot>setSwitchElementLabel(bool)</slot>
+    <slot>setSwitchBC(bool)</slot>
+    <slot>setSwitchLoad(bool)</slot>
     <slot>setSwitchFrame(bool)</slot>
     <slot>setSwitchBrace(bool)</slot>
     <slot>setSwitchWall(bool)</slot>
+    <slot>setViewXR(float)</slot>
+    <slot>setViewYR(float)</slot>
+    <slot>setViewZR(float)</slot>
+    <slot>setViewXT(float)</slot>
+    <slot>setViewYT(float)</slot>
+    <slot>setViewZT(float)</slot>
+    <slot>setViewFOV(int)</slot>
+    <slot>setViewNearPlane(float)</slot>
+    <slot>setViewFarPlane(float)</slot>
    </slots>
   </customwidget>
  </customwidgets>
@@ -4037,35 +4068,37 @@
     </hint>
    </hints>
   </connection>
+  <connection>
+   <sender>plot_grid</sender>
+   <signal>toggled(bool)</signal>
+   <receiver>canvas</receiver>
+   <slot>setSwitchGrid(bool)</slot>
+  </connection>
+  <connection>
+   <sender>plot_bc</sender>
+   <signal>toggled(bool)</signal>
+   <receiver>canvas</receiver>
+   <slot>setSwitchBC(bool)</slot>
+  </connection>
+  <connection>
+   <sender>plot_load</sender>
+   <signal>toggled(bool)</signal>
+   <receiver>canvas</receiver>
+   <slot>setSwitchLoad(bool)</slot>
+  </connection>
  </connections>
  <slots>
-  <slot>addNode()</slot>
-  <slot>addMaterial()</slot>
-  <slot>addElement()</slot>
-  <slot>addBC()</slot>
-  <slot>addLoad()</slot>
+  <slot>highlightNode(QString,int)</slot>
   <slot>highlightNodeA(QString)</slot>
   <slot>highlightNodeB(QString)</slot>
   <slot>highlightNodeC(QString)</slot>
   <slot>highlightNodeD(QString)</slot>
-  <slot>highlightElementA(QString)</slot>
-  <slot>changeNode()</slot>
-  <slot>changeSection()</slot>
-  <slot>splitElement()</slot>
-  <slot>removeMaterial()</slot>
-  <slot>removeElement()</slot>
-  <slot>removeAllElement()</slot>
-  <slot>updateModifyType(int)</slot>
-  <slot>resetModel()</slot>
-  <slot>showAbout()</slot>
-  <slot>writeOutput()</slot>
-  <slot>addSection()</slot>
-  <slot>removeSection()</slot>
   <slot>highlightNodeE()</slot>
-  <slot>updateElementType(QString)</slot>
+  <slot>highlightElement(QString,int)</slot>
+  <slot>highlightElementA(QString)</slot>
+  <slot>showAbout()</slot>
   <slot>openFile()</slot>
-  <slot>clearBC()</slot>
-  <slot>clearLoad()</slot>
+  <slot>writeOutput()</slot>
   <slot>saveScreenshot()</slot>
   <slot>undoLastDeletion()</slot>
  </slots>

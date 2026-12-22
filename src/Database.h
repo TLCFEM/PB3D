@@ -18,10 +18,12 @@
 #ifndef DATABASE_H
 #define DATABASE_H
 
+#include <QString>
 #include <QTextStream>
 #include <QVector3D>
 #include <QVector>
 #include <cstdint>
+#include <unordered_map>
 
 class Database {
 public:
@@ -79,6 +81,10 @@ public:
 
     [[nodiscard]] std::uint64_t getRevision() const { return revision; }
 
+    // Replace the model while keeping the revision strictly increasing so that
+    // renderer caches keyed on getRevision() cannot miss the change (load, reset, undo).
+    void replaceWith(Database&&);
+
     [[nodiscard]] QVector<int> getNodeTag() const;
     [[nodiscard]] QVector<int> getWallSectionTag() const;
     [[nodiscard]] QVector<int> getFrameSectionTag() const;
@@ -98,22 +104,25 @@ public:
     bool removeFrameSection(int);
     bool removeElement(int);
 
-    void changePosition(int, QVector3D&&);
-    void changeFixity(int, QVector<bool>&&);
-    void changeLoad(int, QVector<double>&&);
-    void changeMass(int, double);
-    void changeDisplacement(int, QVector<double>&&);
-    void changeSection(int, int);
-    void splitElement(int, int);
-    void removeElement();
+    bool changePosition(int, QVector3D&&);
+    bool changeFixity(int, QVector<bool>&&);
+    bool changeLoad(int, QVector<double>&&);
+    bool changeMass(int, double);
+    bool changeDisplacement(int, QVector<double>&&);
+    bool changeSection(int, int);
+    bool splitElement(int, int);
+    bool removeElement();
 
-    void changeUnit(int);
-    void changeAnalysisType(int);
-    void changeDamping(const QString&);
-    void changePeriod(const QString&);
-    void changeScale(const QString&);
-    void changeAccxRecord(const QString&);
-    void changeAccyRecord(const QString&);
+    bool changeUnit(int);
+    bool changeAnalysisType(int);
+    bool changeDamping(const QString&);
+    bool changePeriod(const QString&);
+    bool changeScale(const QString&);
+    bool changeAccxRecord(const QString&);
+    bool changeAccyRecord(const QString&);
+    bool changeQuadratureFrame(int, int);
+    bool changeQuadratureWall(int, int);
+    bool changeTolerance(int, const QString&);
 
     bool loadModel(const QString&);
     bool saveModel(const QString&);
@@ -124,7 +133,7 @@ public:
     void serializeBC(QTextStream&);
 
     QVector<int> quadrature_frame = QVector<int>(3, 5);
-    QVector<int> quadrature_wall = QVector<int>(2, 5);
+    QVector<int> quadrature_wall = QVector<int>{5, 9};
 
     int unit_system = 1;
     int analysis_type = 1;

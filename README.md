@@ -132,5 +132,5 @@ what the reference outputs in `core/cpp/README.md` were compared against.
 
 ### Rendering Settings
 
-It is possible to customize the rendering of model via all functionalities provided under `Settings` tab.
+It is possible to customize the rendering of model via all functionalities provided under `Settings` tab. The `View` group toggles the visibility of the axis, grid, boundary conditions, loads, and each element type, and resets the camera or the whole model. Colour, size, and view sliders adjust the appearance of the rendered model.
 
