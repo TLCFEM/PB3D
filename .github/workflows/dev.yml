@@ -130,7 +130,7 @@ jobs:
           file: artifacts/windows/PB3D-Windows.zip
           asset_name: PB3D-Windows.zip
           tag: latest
-          prerelease: true
+          prerelease: false
           overwrite: true
       - name: Release Linux Package
         uses: svenstaro/upload-release-action@v2
@@ -139,5 +139,5 @@ jobs:
           file: artifacts/linux/PB3D-Linux.tar.gz
           asset_name: PB3D-Linux.tar.gz
           tag: latest
-          prerelease: true
+          prerelease: false
           overwrite: true
