@@ -19,13 +19,48 @@
 #include "ModelRenderer.h"
 
 #include <Database.h>
+#include <QApplication>
+#include <QContextMenuEvent>
 #include <QDebug>
+#include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QWidgetAction>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+
+namespace {
+    bool pointInQuad(const QPointF& point, const std::array<QPointF, 4>& quad) {
+        const auto cross = [](const QPointF& o, const QPointF& a, const QPointF& b) {
+            return (a.x() - o.x()) * (b.y() - o.y()) - (a.y() - o.y()) * (b.x() - o.x());
+        };
+
+        bool has_positive = false;
+        bool has_negative = false;
+        for(auto i = 0; i < 4; ++i) {
+            const auto area = cross(quad.at(i), quad.at((i + 1) % 4), point);
+            if(area > 0.) has_positive = true;
+            else if(area < 0.) has_negative = true;
+            if(has_positive && has_negative) return false;
+        }
+        return true;
+    }
+
+    float pointSegmentDistanceSquared(const QPointF& point, const QPointF& a, const QPointF& b) {
+        const auto dx = static_cast<float>(b.x() - a.x());
+        const auto dy = static_cast<float>(b.y() - a.y());
+        const auto px = static_cast<float>(point.x() - a.x());
+        const auto py = static_cast<float>(point.y() - a.y());
+        const auto length_squared = dx * dx + dy * dy;
+        const auto t = length_squared > 1E-6f ? std::clamp((px * dx + py * dy) / length_squared, 0.f, 1.f) : 0.f;
+        const auto cx = px - t * dx;
+        const auto cy = py - t * dy;
+        return cx * cx + cy * cy;
+    }
+} // namespace
 
 const char* ModelRenderer::tubeVertexSource = R"(#version 120
 attribute vec3 a_start;
@@ -942,7 +977,250 @@ void ModelRenderer::paintLabels() {
     painter.end();
 }
 
-void ModelRenderer::mousePressEvent(QMouseEvent* event) { m_last_pos = event->pos(); }
+ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
+    if(!model_ptr) return {};
+
+    const auto click = QPointF(pos);
+    const auto dpr = std::max(static_cast<float>(devicePixelRatioF()), .5f);
+
+    const auto& node_pool = model_ptr->getNodePool();
+    const auto node_radius = std::max(9.f, std::max(1.f, Size.PT * dpr) * .75f);
+    auto best_node_dist2 = node_radius * node_radius;
+    auto best_node_depth = std::numeric_limits<float>::max();
+    auto best_node_tag = 0;
+
+    for(const auto& [tag, node] : node_pool) {
+        QPointF screen_pos;
+        if(!projectToScreen(node.position, screen_pos)) continue;
+
+        const auto dx = static_cast<float>(screen_pos.x() - click.x());
+        const auto dy = static_cast<float>(screen_pos.y() - click.y());
+        const auto dist2 = dx * dx + dy * dy;
+        if(dist2 > best_node_dist2) continue;
+
+        const auto depth = (current_trans * QVector4D(node.position, 1.f)).w();
+        if(dist2 < best_node_dist2 - .01f || (std::fabs(dist2 - best_node_dist2) <= .01f && depth < best_node_depth)) {
+            best_node_dist2 = dist2;
+            best_node_depth = depth;
+            best_node_tag = tag;
+        }
+    }
+
+    if(best_node_tag != 0) return {ObjectType::Node, best_node_tag};
+
+    const auto& element_pool = model_ptr->getElementPool();
+    const auto line_radius = std::max(6.f, std::max(Size.LINE_WIDTH, 1.f) + 4.f);
+    auto best_element_dist2 = line_radius * line_radius;
+    auto best_element_depth = std::numeric_limits<float>::max();
+    auto best_element_tag = 0;
+
+    for(const auto& [tag, element] : element_pool) {
+        if(element.type == Database::Element::Type::Wall && !Switch.WALL) continue;
+        if(element.type == Database::Element::Type::Frame && !Switch.FRAME) continue;
+        if(element.type == Database::Element::Type::Brace && !Switch.BRACE) continue;
+        if(element.encoding.size() < 2) continue;
+
+        const auto it_a = node_pool.find(element.encoding.at(0));
+        const auto it_b = node_pool.find(element.encoding.at(1));
+        if(it_a == node_pool.end() || it_b == node_pool.end()) continue;
+
+        const auto& a = it_a->second.position;
+        const auto& b = it_b->second.position;
+        auto dist2 = 0.f;
+
+        if(element.type == Database::Element::Type::Wall) {
+            QVector3D p0;
+            QVector3D p1;
+            QVector3D p2;
+            QVector3D p3;
+
+            if(element.orient == 1) {
+                const auto y = a.y();
+                p0 = QVector3D(a.x(), y, a.z());
+                p1 = QVector3D(b.x(), y, a.z());
+                p2 = QVector3D(b.x(), y, b.z());
+                p3 = QVector3D(a.x(), y, b.z());
+            }
+            else {
+                const auto x = a.x();
+                p0 = QVector3D(x, a.y(), a.z());
+                p1 = QVector3D(x, b.y(), a.z());
+                p2 = QVector3D(x, b.y(), b.z());
+                p3 = QVector3D(x, a.y(), b.z());
+            }
+
+            const std::array<QVector3D, 4> corners = {p0, p1, p2, p3};
+            std::array<QPointF, 4> quad;
+            auto valid = true;
+            for(auto i = 0; i < 4; ++i)
+                if(!projectToScreen(corners.at(i), quad.at(i))) {
+                    valid = false;
+                    break;
+                }
+            if(!valid) continue;
+
+            if(pointInQuad(click, quad)) {
+                dist2 = 0.f;
+            }
+            else {
+                dist2 = std::numeric_limits<float>::max();
+                for(auto i = 0; i < 4; ++i) dist2 = std::min(dist2, pointSegmentDistanceSquared(click, quad.at(i), quad.at((i + 1) % 4)));
+            }
+        }
+        else {
+            QPointF screen_a;
+            QPointF screen_b;
+            if(!projectToScreen(a, screen_a) || !projectToScreen(b, screen_b)) continue;
+            dist2 = pointSegmentDistanceSquared(click, screen_a, screen_b);
+        }
+
+        if(dist2 > best_element_dist2) continue;
+
+        const auto depth = .5f * ((current_trans * QVector4D(a, 1.f)).w() + (current_trans * QVector4D(b, 1.f)).w());
+        if(dist2 < best_element_dist2 - .01f || (std::fabs(dist2 - best_element_dist2) <= .01f && depth < best_element_depth)) {
+            best_element_dist2 = dist2;
+            best_element_depth = depth;
+            best_element_tag = tag;
+        }
+    }
+
+    if(best_element_tag != 0) return {ObjectType::Element, best_element_tag};
+    return {};
+}
+
+QString ModelRenderer::describeNode(const int tag) const {
+    if(!model_ptr) return {};
+
+    const auto it = model_ptr->getNodePool().find(tag);
+    if(it == model_ptr->getNodePool().end()) return {};
+
+    const auto& node = it->second;
+    auto text = tr("Node %1").arg(tag);
+    text += tr("\nPosition: (%1, %2, %3)")
+                .arg(node.position.x(), 0, 'g', 6)
+                .arg(node.position.y(), 0, 'g', 6)
+                .arg(node.position.z(), 0, 'g', 6);
+
+    const char* dof_names[] = {"X", "Y", "Z", "RX", "RY", "RZ"};
+    QStringList fixed;
+    for(auto i = 0; i < 6 && i < node.fixity.size(); ++i)
+        if(node.fixity.at(i)) fixed << dof_names[i];
+    text += tr("\nBoundary condition: %1").arg(fixed.isEmpty() ? tr("Free") : fixed.join(' '));
+
+    if(node.mass > 0.) text += tr("\nMass: %1").arg(node.mass, 0, 'g', 6);
+
+    const char* load_names[] = {"FX", "FY", "FZ", "MX", "MY", "MZ"};
+    QStringList loads;
+    for(auto i = 0; i < 6 && i < node.load.size(); ++i)
+        if(std::fabs(node.load.at(i)) > 0.) loads << QStringLiteral("%1=%2").arg(load_names[i]).arg(node.load.at(i), 0, 'g', 6);
+    if(!loads.isEmpty()) text += tr("\nLoad: %1").arg(loads.join(", "));
+
+    return text;
+}
+
+QString ModelRenderer::describeElement(const int tag) const {
+    if(!model_ptr) return {};
+
+    const auto& element_pool = model_ptr->getElementPool();
+    const auto it = element_pool.find(tag);
+    if(it == element_pool.end()) return {};
+
+    const auto& element = it->second;
+    auto type_name = tr("Frame");
+    if(element.type == Database::Element::Type::Wall) type_name = tr("Wall");
+    else if(element.type == Database::Element::Type::Brace) type_name = tr("Brace");
+
+    auto text = tr("Element %1 (%2)").arg(tag).arg(type_name);
+
+    QStringList node_tags;
+    for(const auto node_tag : element.encoding) node_tags << QString::number(node_tag);
+    if(!node_tags.isEmpty()) text += tr("\nNodes: %1").arg(node_tags.join(", "));
+
+    text += tr("\nSection: %1").arg(element.section_tag);
+
+    if(element.type == Database::Element::Type::Wall) {
+        text += tr("\nOrientation: %1").arg(element.orient == 1 ? tr("X") : tr("Y"));
+
+        const auto& wall_pool = model_ptr->getWallSectionPool();
+        const auto it_section = wall_pool.find(element.section_tag);
+        if(it_section != wall_pool.end() && it_section->second.parameter.size() >= 6) {
+            const auto& p = it_section->second.parameter;
+            text += tr("\nWall parameters: %1, %2, %3, %4, %5, %6")
+                        .arg(p.at(0), 0, 'g', 6)
+                        .arg(p.at(1), 0, 'g', 6)
+                        .arg(p.at(2), 0, 'g', 6)
+                        .arg(p.at(3), 0, 'g', 6)
+                        .arg(p.at(4), 0, 'g', 6)
+                        .arg(p.at(5), 0, 'g', 6);
+        }
+    }
+    else {
+        const auto& frame_pool = model_ptr->getFrameSectionPool();
+        const auto it_section = frame_pool.find(element.section_tag);
+        if(it_section != frame_pool.end() && it_section->second.parameter.size() >= 4) {
+            const auto& section = it_section->second;
+            const auto& p = section.parameter;
+            text += tr("\nMaterial: %1").arg(section.type == Database::FrameSection::Type::Wood ? tr("Wood") : tr("Steel"));
+            text += tr("\nE = %1, G = %2, W = %3, H = %4")
+                        .arg(p.at(0), 0, 'g', 6)
+                        .arg(p.at(1), 0, 'g', 6)
+                        .arg(p.at(2), 0, 'g', 6)
+                        .arg(p.at(3), 0, 'g', 6);
+        }
+    }
+
+    return text;
+}
+
+void ModelRenderer::showContextMenu(const QPoint& pos, const PickedObject& picked) {
+    if(!model_ptr || picked.type == ObjectType::None) return;
+
+    const auto is_node = picked.type == ObjectType::Node;
+    const auto description = is_node ? describeNode(picked.tag) : describeElement(picked.tag);
+    if(description.isEmpty()) return;
+
+    QMenu menu(this);
+    auto* info_label = new QLabel(description);
+    info_label->setTextFormat(Qt::PlainText);
+    info_label->setContentsMargins(8, 6, 8, 6);
+    auto* info_action = new QWidgetAction(&menu);
+    info_action->setDefaultWidget(info_label);
+    menu.addAction(info_action);
+    menu.addSeparator();
+    QAction* delete_action = menu.addAction(is_node ? tr("Delete Node %1").arg(picked.tag) : tr("Delete Element %1").arg(picked.tag));
+
+    if(menu.exec(mapToGlobal(pos)) != delete_action) return;
+
+    const auto removed = is_node ? model_ptr->removeNode(picked.tag) : model_ptr->removeElement(picked.tag);
+    if(!removed) return;
+
+    update();
+    emit modelChanged();
+}
+
+void ModelRenderer::mousePressEvent(QMouseEvent* event) {
+    m_last_pos = event->pos();
+    if(event->button() == Qt::RightButton) {
+        m_right_press_pos = event->pos();
+        m_right_drag = false;
+    }
+}
+
+void ModelRenderer::mouseReleaseEvent(QMouseEvent* event) {
+    if(event->button() != Qt::RightButton) return;
+
+    const auto moved = (event->pos() - m_right_press_pos).manhattanLength();
+    if(!m_right_drag && moved <= QApplication::startDragDistance()) {
+        const auto picked = pickObject(event->pos());
+        if(picked.type != ObjectType::None) showContextMenu(event->pos(), picked);
+    }
+    m_right_drag = false;
+}
+
+void ModelRenderer::contextMenuEvent(QContextMenuEvent* event) {
+    // Right-click menus are handled on mouse release so that right-dragging can still rotate the view.
+    event->accept();
+}
 
 void ModelRenderer::mouseMoveEvent(QMouseEvent* event) {
     const auto dx = static_cast<float>(event->pos().x() - m_last_pos.x());
@@ -953,6 +1231,7 @@ void ModelRenderer::mouseMoveEvent(QMouseEvent* event) {
         setViewYR(View.YR + .5f * dx);
     }
     else if(event->buttons() & Qt::RightButton) {
+        if((event->pos() - m_right_press_pos).manhattanLength() > QApplication::startDragDistance()) m_right_drag = true;
         setViewXR(View.XR + .5f * dy);
         setViewZR(View.ZR + .5f * dx);
     }

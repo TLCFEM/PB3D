@@ -34,6 +34,9 @@ public:
 
     void setModel(Database*);
 
+signals:
+    void modelChanged();
+
 public slots:
     void resetView();
 
@@ -41,8 +44,10 @@ protected:
     void initializeGL() override;
     void paintGL() override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
+    void contextMenuEvent(QContextMenuEvent*) override;
 
 private:
     struct TubeBuffer {
@@ -100,6 +105,19 @@ private:
     int m_fill_alpha = -1;
 
     QPoint m_last_pos;
+    QPoint m_right_press_pos;
+    bool m_right_drag = false;
+
+    enum class ObjectType {
+        None,
+        Node,
+        Element
+    };
+
+    struct PickedObject {
+        ObjectType type = ObjectType::None;
+        int tag = 0;
+    };
 
     bool m_cache_valid = false;
     std::uint64_t m_cached_revision = 0;
@@ -128,6 +146,11 @@ private:
     static void uploadMesh(MeshBuffer&, const std::vector<GLfloat>&);
 
     bool projectToScreen(const QVector3D&, QPointF&) const;
+
+    [[nodiscard]] PickedObject pickObject(const QPoint&) const;
+    void showContextMenu(const QPoint&, const PickedObject&);
+    [[nodiscard]] QString describeNode(int) const;
+    [[nodiscard]] QString describeElement(int) const;
 };
 
 #endif // MODELRENDERER_H

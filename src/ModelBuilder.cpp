@@ -17,6 +17,7 @@
 
 #include "ModelBuilder.h"
 
+#include "ModelRenderer.h"
 #include "ui_ModelBuilder.h"
 
 #include <QCoreApplication>
@@ -31,6 +32,15 @@ ModelBuilder::ModelBuilder(QWidget* parent)
     ui->setupUi(this);
 
     ui->canvas->setModel(&model);
+
+    connect(ui->canvas, &ModelRenderer::modelChanged, this, &ModelBuilder::onCanvasModelChanged);
+}
+
+void ModelBuilder::onCanvasModelChanged() {
+    updateNodeList();
+    updateElementList();
+
+    saved = false;
 }
 
 ModelBuilder::~ModelBuilder() { delete ui; }
