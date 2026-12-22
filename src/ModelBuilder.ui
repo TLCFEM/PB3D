@@ -2166,6 +2166,60 @@
         </attribute>
         <layout class="QVBoxLayout" name="verticalLayout_21">
          <item>
+          <widget class="QGroupBox" name="groupBox_interface">
+           <property name="title">
+            <string>Interface</string>
+           </property>
+           <layout class="QGridLayout" name="gridLayout_interface">
+            <item row="0" column="0">
+             <widget class="QLabel" name="label_ui_scale">
+              <property name="toolTip">
+               <string>Scale interface text, controls and viewport labels.</string>
+              </property>
+              <property name="text">
+               <string>UI Scale</string>
+              </property>
+             </widget>
+            </item>
+            <item row="0" column="1">
+             <widget class="QSpinBox" name="input_ui_scale">
+              <property name="toolTip">
+               <string>Scale interface text, controls and viewport labels.</string>
+              </property>
+              <property name="suffix">
+               <string>%</string>
+              </property>
+              <property name="minimum">
+               <number>50</number>
+              </property>
+              <property name="maximum">
+               <number>300</number>
+              </property>
+              <property name="singleStep">
+               <number>10</number>
+              </property>
+              <property name="value">
+               <number>100</number>
+              </property>
+             </widget>
+            </item>
+            <item row="0" column="2">
+             <spacer name="horizontalSpacer_ui_scale">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </widget>
+         </item>
+         <item>
           <widget class="QGroupBox" name="groupBox_14">
            <property name="title">
             <string>View</string>
@@ -3149,6 +3203,7 @@
     <slot>setViewFOV(int)</slot>
     <slot>setViewNearPlane(float)</slot>
     <slot>setViewFarPlane(float)</slot>
+    <slot>setUiScale(int)</slot>
    </slots>
   </customwidget>
  </customwidgets>
@@ -3238,6 +3293,7 @@
   <tabstop>input_absf</tabstop>
   <tabstop>input_absx</tabstop>
   <tabstop>input_absu</tabstop>
+  <tabstop>input_ui_scale</tabstop>
   <tabstop>reset_model</tabstop>
   <tabstop>reset_view</tabstop>
   <tabstop>plot_axis</tabstop>

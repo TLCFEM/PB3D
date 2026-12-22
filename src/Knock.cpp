@@ -16,6 +16,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "ModelBuilder.h"
+#include "UiScale.h"
 
 #include <QApplication>
 #include <QScreen>
@@ -24,6 +25,14 @@
 #include <QSurfaceFormat>
 
 int main(int argc, char* argv[]) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+#endif
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+#endif
+
     QSurfaceFormat format;
     format.setDepthBufferSize(24);
     format.setStencilBufferSize(8);
@@ -38,13 +47,11 @@ int main(int argc, char* argv[]) {
     QApplication::setOrganizationName("University of Canterbury");
     QApplication::setWindowIcon(QIcon(":/../res/UC.ico"));
 
-    //    auto font = QApplication::font();
-    //    const auto rec = QGuiApplication::primaryScreen()->availableGeometry();
-    //    if(std::max(rec.height(), rec.width()) > 2000)
-    //        font.setPointSize(14);
-    //    QApplication::setFont(font);
-
     QApplication::setStyle(QStyleFactory::create("fusion"));
+
+    // Apply the saved interface scale before creating the window so that all
+    // layout size hints are calculated from the scaled font.
+    UiScale::apply(UiScale::load());
 
     ModelBuilder win;
     win.setWindowTitle("PB3D");

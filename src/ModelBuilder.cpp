@@ -18,6 +18,7 @@
 #include "ModelBuilder.h"
 
 #include "ModelRenderer.h"
+#include "UiScale.h"
 #include "ui_ModelBuilder.h"
 
 #include <QCloseEvent>
@@ -29,9 +30,8 @@
 #include <QStringList>
 #include <QSvgRenderer>
 #include <QSvgWidget>
-
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <limits>
 
 namespace {
@@ -58,6 +58,15 @@ ModelBuilder::ModelBuilder(QWidget* parent)
     : QMainWindow(parent)
     , ui(new Ui::ModelBuilder) {
     ui->setupUi(this);
+
+    const auto ui_scale = UiScale::load();
+    if(UiScale::current() != ui_scale) UiScale::apply(ui_scale);
+    {
+        const QSignalBlocker blocker(ui->input_ui_scale);
+        ui->input_ui_scale->setValue(ui_scale);
+    }
+    ui->canvas->setUiScale(ui_scale);
+    applyUiScaleConstraints();
 
     ui->canvas->setModel(&model);
 
@@ -98,6 +107,13 @@ void ModelBuilder::updateWindowTitle() {
 void ModelBuilder::markDirty() {
     saved = false;
     updateWindowTitle();
+}
+
+void ModelBuilder::applyUiScaleConstraints() {
+    // The side panel has a fixed maximum width in the designer file. Let it
+    // grow with the interface scale so larger fonts are not clipped.
+    const auto panel_width = std::max(700, qRound(700 * UiScale::factor()));
+    ui->tab_main->setMaximumWidth(panel_width);
 }
 
 void ModelBuilder::refreshModelView() {
@@ -352,7 +368,7 @@ void ModelBuilder::showAbout() {
     label.setText(license);
 
     auto font = label.font();
-    font.setPixelSize(13);
+    font.setPixelSize(UiScale::scaledPixels(13));
     label.setFont(font);
 
     about.layout()->addWidget(&label);
@@ -513,6 +529,14 @@ void ModelBuilder::on_input_scale_textChanged(const QString& F) {
         saved = false;
         updateWindowTitle();
     }
+}
+
+void ModelBuilder::on_input_ui_scale_valueChanged(const int value) {
+    UiScale::apply(value);
+    UiScale::save(value);
+    ui->canvas->setUiScale(value);
+    applyUiScaleConstraints();
+    ui->canvas->update();
 }
 
 void ModelBuilder::on_input_damping_textChanged(const QString& F) {
@@ -756,8 +780,7 @@ void ModelBuilder::on_button_add_node_clicked() {
 
     if(tag <= 0 || nx <= 0 || ny <= 0 || nz <= 0) return;
 
-    if(!read_double(ui->input_x, x) || !read_double(ui->input_y, y) || !read_double(ui->input_z, z)
-       || !read_double(ui->input_dx, dx) || !read_double(ui->input_dy, dy) || !read_double(ui->input_dz, dz)) {
+    if(!read_double(ui->input_x, x) || !read_double(ui->input_y, y) || !read_double(ui->input_z, z) || !read_double(ui->input_dx, dx) || !read_double(ui->input_dy, dy) || !read_double(ui->input_dz, dz)) {
         warn(this, tr("Please enter valid node coordinates and spacing."));
         return;
     }
@@ -860,8 +883,7 @@ void ModelBuilder::on_button_add_bc_clicked() {
 
     if(tag <= 0) return;
 
-    if(!read_int(ui->input_bc_increx, increx) || !read_int(ui->input_bc_increy, increy) || !read_int(ui->input_bc_increz, increz)
-       || repeatx <= 0 || repeaty <= 0 || repeatz <= 0) {
+    if(!read_int(ui->input_bc_increx, increx) || !read_int(ui->input_bc_increy, increy) || !read_int(ui->input_bc_increz, increz) || repeatx <= 0 || repeaty <= 0 || repeatz <= 0) {
         warn(this, tr("Please enter valid increment and repeat values."));
         return;
     }
@@ -906,8 +928,7 @@ void ModelBuilder::on_button_add_load_clicked() {
 
     if(tag <= 0) return;
 
-    if(!read_int(ui->input_bc_increx, increx) || !read_int(ui->input_bc_increy, increy) || !read_int(ui->input_bc_increz, increz)
-       || repeatx <= 0 || repeaty <= 0 || repeatz <= 0) {
+    if(!read_int(ui->input_bc_increx, increx) || !read_int(ui->input_bc_increy, increy) || !read_int(ui->input_bc_increz, increz) || repeatx <= 0 || repeaty <= 0 || repeatz <= 0) {
         warn(this, tr("Please enter valid increment and repeat values."));
         return;
     }
@@ -981,8 +1002,7 @@ void ModelBuilder::on_button_add_element_clicked() {
 
     if(tag <= 0 || nodei_tag <= 0 || nodej_tag <= 0 || sec_tag <= 0 || repeati <= 0 || repeatj <= 0 || repeatk <= 0) return;
 
-    if(!read_int(ui->input_increix, increix) || !read_int(ui->input_increjx, increjx) || !read_int(ui->input_increiy, increiy)
-       || !read_int(ui->input_increjy, increjy) || !read_int(ui->input_increiz, increiz) || !read_int(ui->input_increjz, increjz)) {
+    if(!read_int(ui->input_increix, increix) || !read_int(ui->input_increjx, increjx) || !read_int(ui->input_increiy, increiy) || !read_int(ui->input_increjy, increjy) || !read_int(ui->input_increiz, increiz) || !read_int(ui->input_increjz, increjz)) {
         warn(this, tr("Please enter valid node increments."));
         return;
     }
@@ -1060,7 +1080,8 @@ void ModelBuilder::on_button_add_wall_section_clicked() {
     const std::array<QLineEdit*, 18> inputs{
         ui->input_ls, ui->input_ds, ui->input_es, ui->input_ys, ui->input_th, ui->input_dl,
         ui->input_q0t, ui->input_q1t, ui->input_q2t, ui->input_xkt, ui->input_dmaxt, ui->input_sdft,
-        ui->input_q0p, ui->input_q1p, ui->input_q2p, ui->input_xkp, ui->input_dmaxp, ui->input_sdfp};
+        ui->input_q0p, ui->input_q1p, ui->input_q2p, ui->input_xkp, ui->input_dmaxp, ui->input_sdfp
+    };
 
     for(auto i = 0; i < parameter.size(); ++i)
         if(!read_double(inputs.at(i), parameter[i])) {

@@ -99,6 +99,7 @@ private slots:
     void on_input_relu_textChanged(const QString&);
     void on_input_relx_textChanged(const QString&);
     void on_input_scale_textChanged(const QString&);
+    void on_input_ui_scale_valueChanged(int);
     void on_input_wall_section_tag_textChanged(const QString&);
     void on_reset_model_clicked();
     void on_box_element_textHighlighted(const QString&);
@@ -130,6 +131,7 @@ private:
     void updateWindowTitle();
     void markDirty();
     bool maybeSaveChanges();
+    void applyUiScaleConstraints();
 
     void saveUndoState();
     void finishDeletion();

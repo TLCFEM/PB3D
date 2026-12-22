@@ -215,6 +215,11 @@ void PlotSetting::setViewFarPlane(const float F) {
     update();
 }
 
+void PlotSetting::setUiScale(const int F) {
+    ui_scale = static_cast<float>(std::min(300, std::max(50, F))) / 100.f;
+    update();
+}
+
 QColor PlotSetting::getColor() {
     auto dialog = QColorDialog(this);
     dialog.adjustSize();

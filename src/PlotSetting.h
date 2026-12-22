@@ -132,6 +132,7 @@ public slots:
     void setViewFOV(int);
     void setViewNearPlane(float);
     void setViewFarPlane(float);
+    void setUiScale(int);
 
 private:
     QVector<float> axis_ref = QVector<float>{0.f, .1f, .2f, .3f, .5f, 1.f, 2.f, 3.f, 5.f, 10.f, 20.f, 30.f, 50.f, 100.f, 200.f, 300.f, 500.f, 1000.f, 2000.f, 3000.f, 5000.f, 10000.f};
@@ -146,6 +147,7 @@ protected:
     [[nodiscard]] QMatrix4x4 getTransformation() const;
 
     QMatrix4x4 current_trans;
+    float ui_scale = 1.f;
 };
 
 #endif // PLOTSETTING_H

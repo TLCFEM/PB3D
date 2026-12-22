@@ -1071,7 +1071,7 @@ void ModelRenderer::paintGL() {
     const auto viewport_w = static_cast<float>(std::max(1, viewport[2]));
     const auto viewport_h = static_cast<float>(std::max(1, viewport[3]));
     const auto dpr = static_cast<float>(devicePixelRatioF());
-    const auto scale = std::max(dpr, .5f);
+    const auto scale = std::max(dpr, .5f) * ui_scale;
     const auto dist = std::max(std::fabs(View.ZT), 1E-3f);
     const auto radius = std::max(m_scene_radius, 1E-3f);
     const auto fog_near = static_cast<float>(std::max(0.f, dist - radius * .9f));
@@ -1352,7 +1352,7 @@ void ModelRenderer::paintLabels() {
     painter.setRenderHint(QPainter::TextAntialiasing, true);
 
     QFont font = painter.font();
-    font.setPointSizeF(9.5);
+    font.setPointSizeF(9.5 * ui_scale);
     font.setWeight(QFont::DemiBold);
     painter.setFont(font);
 
@@ -1366,8 +1366,8 @@ void ModelRenderer::paintLabels() {
 
     // For large models, keep at most one label per screen cell to preserve legibility and speed.
     const bool limit_density = (m_node_labels.size() + m_element_labels.size()) > 250;
-    const int cell_w = 64;
-    const int cell_h = 22;
+    const int cell_w = std::max(1, qRound(64 * ui_scale));
+    const int cell_h = std::max(1, qRound(22 * ui_scale));
     const auto cols = std::max(1, width_px / cell_w + 1);
     const auto rows = std::max(1, height_px / cell_h + 1);
     std::vector<unsigned char> occupied;
@@ -1379,7 +1379,7 @@ void ModelRenderer::paintLabels() {
 
         screen_pos += offset;
 
-        const auto margin = 64.f;
+        const auto margin = 64.f * ui_scale;
         if(screen_pos.x() < -margin || screen_pos.x() > static_cast<float>(width_px) + margin || screen_pos.y() < -margin || screen_pos.y() > static_cast<float>(height_px) + margin) return;
 
         if(limit_density) {
@@ -1393,7 +1393,7 @@ void ModelRenderer::paintLabels() {
         const auto advance = metrics.horizontalAdvance(text);
         const auto x = screen_pos.x() - advance * .5;
         const auto y = screen_pos.y() + (metrics.ascent() - metrics.descent()) * .5;
-        constexpr qreal halo_offset = 1.15;
+        const qreal halo_offset = 1.15 * ui_scale;
 
         painter.setPen(halo_color);
         painter.drawText(QPointF(x - halo_offset, y - halo_offset), text);
@@ -1407,7 +1407,7 @@ void ModelRenderer::paintLabels() {
     const auto shift = QVector3D{Size.XSHIFT, Size.YSHIFT, Size.ZSHIFT};
 
     if(Switch.NODE_LABEL)
-        for(const auto& label : m_node_labels) draw_label(label.position + shift, label.text, text_color, QPointF(7.0, -7.0));
+        for(const auto& label : m_node_labels) draw_label(label.position + shift, label.text, text_color, QPointF(7.0 * ui_scale, -7.0 * ui_scale));
 
     if(Switch.ELEMENT_LABEL)
         for(const auto& label : m_element_labels) draw_label(label.position + shift, label.text, text_color, QPointF{});
@@ -1433,7 +1433,7 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
     const auto dpr = std::max(static_cast<float>(devicePixelRatioF()), .5f);
 
     const auto& node_pool = model_ptr->getNodePool();
-    const auto node_radius = std::max(9.f, std::max(1.f, Size.PT * dpr) * .75f);
+    const auto node_radius = std::max(9.f, std::max(1.f, Size.PT * dpr) * .75f) * ui_scale;
     auto best_node_dist2 = node_radius * node_radius;
     auto best_node_depth = std::numeric_limits<float>::max();
     auto best_node_tag = 0;
@@ -1458,7 +1458,7 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
     if(best_node_tag != 0) return {ObjectType::Node, best_node_tag};
 
     const auto& element_pool = model_ptr->getElementPool();
-    const auto line_radius = std::max(6.f, std::max(Size.LINE_WIDTH, 1.f) + 4.f);
+    const auto line_radius = std::max(6.f, std::max(Size.LINE_WIDTH, 1.f) + 4.f) * ui_scale;
     auto best_element_dist2 = std::numeric_limits<float>::max();
     auto best_element_depth = std::numeric_limits<float>::max();
     auto best_element_tag = 0;

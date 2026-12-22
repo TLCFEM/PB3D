@@ -19,13 +19,15 @@ SOURCES += \
     Knock.cpp \
     ModelRenderer.cpp \
     ModelBuilder.cpp \
-    PlotSetting.cpp
+    PlotSetting.cpp \
+    UiScale.cpp
 
 HEADERS += \
     Database.h \
     ModelBuilder.h \
     ModelRenderer.h \
-    PlotSetting.h
+    PlotSetting.h \
+    UiScale.h
 
 FORMS += \
     ModelBuilder.ui
