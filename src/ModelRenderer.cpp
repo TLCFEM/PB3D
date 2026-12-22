@@ -1682,13 +1682,32 @@ void ModelRenderer::showContextMenu(const QPoint& pos, const PickedObject& picke
 
 void ModelRenderer::mousePressEvent(QMouseEvent* event) {
     m_last_pos = event->pos();
-    if(event->button() == Qt::RightButton) {
+    if(event->button() == Qt::LeftButton) {
+        m_left_press_pos = event->pos();
+        m_left_drag = false;
+    }
+    else if(event->button() == Qt::RightButton) {
         m_right_press_pos = event->pos();
         m_right_drag = false;
     }
 }
 
 void ModelRenderer::mouseReleaseEvent(QMouseEvent* event) {
+    if(event->button() == Qt::LeftButton) {
+        const auto moved = (event->pos() - m_left_press_pos).manhattanLength();
+        if(!m_left_drag && moved <= QApplication::startDragDistance()) {
+            const auto picked = pickObject(event->pos());
+            if(picked.type == ObjectType::Node)
+                emit nodeClicked(picked.tag);
+            else if(picked.type == ObjectType::Element)
+                emit elementClicked(picked.tag);
+            else
+                emit selectionCleared();
+        }
+        m_left_drag = false;
+        return;
+    }
+
     if(event->button() != Qt::RightButton) return;
 
     const auto moved = (event->pos() - m_right_press_pos).manhattanLength();
@@ -1709,6 +1728,7 @@ void ModelRenderer::mouseMoveEvent(QMouseEvent* event) {
     const auto dy = static_cast<float>(event->pos().y() - m_last_pos.y());
 
     if(event->buttons() & Qt::LeftButton) {
+        if((event->pos() - m_left_press_pos).manhattanLength() > QApplication::startDragDistance()) m_left_drag = true;
         setViewXR(View.XR + .5f * dy);
         setViewYR(View.YR + .5f * dx);
     }

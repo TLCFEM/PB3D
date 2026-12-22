@@ -38,6 +38,9 @@ public:
 signals:
     void modelChanged();
     void modelAboutToDelete();
+    void nodeClicked(int);
+    void elementClicked(int);
+    void selectionCleared();
 
 public slots:
     void resetView();
@@ -128,7 +131,9 @@ private:
     int m_shadow_mvp = -1;
 
     QPoint m_last_pos;
+    QPoint m_left_press_pos;
     QPoint m_right_press_pos;
+    bool m_left_drag = false;
     bool m_right_drag = false;
 
     enum class ObjectType {

@@ -109,6 +109,9 @@ private slots:
     void on_button_run_clicked();
     void onCanvasModelChanged();
     void onCanvasModelAboutToDelete();
+    void onCanvasNodeClicked(int);
+    void onCanvasElementClicked(int);
+    void onCanvasSelectionCleared();
 
 private:
     Ui::ModelBuilder* ui;

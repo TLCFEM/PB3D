@@ -72,6 +72,9 @@ ModelBuilder::ModelBuilder(QWidget* parent)
 
     connect(ui->canvas, &ModelRenderer::modelChanged, this, &ModelBuilder::onCanvasModelChanged);
     connect(ui->canvas, &ModelRenderer::modelAboutToDelete, this, &ModelBuilder::onCanvasModelAboutToDelete);
+    connect(ui->canvas, &ModelRenderer::nodeClicked, this, &ModelBuilder::onCanvasNodeClicked);
+    connect(ui->canvas, &ModelRenderer::elementClicked, this, &ModelBuilder::onCanvasElementClicked);
+    connect(ui->canvas, &ModelRenderer::selectionCleared, this, &ModelBuilder::onCanvasSelectionCleared);
 
     updateAnalysisSetting();
     refreshModelView();
@@ -139,6 +142,12 @@ void ModelBuilder::resetHighlightState() {
     highlighted_element.fill(0);
     highlighted_group.clear();
 
+    const std::array<QComboBox*, 5> combos{ui->box_node, ui->box_node_i, ui->box_node_j, ui->box_node_load, ui->box_element};
+    for(auto* combo : combos) {
+        const QSignalBlocker blocker(combo);
+        combo->setCurrentIndex(0);
+    }
+
     ui->label_section_info->clear();
     ui->label_section_info_2->clear();
 }
@@ -156,6 +165,53 @@ void ModelBuilder::onCanvasModelChanged() {
 }
 
 void ModelBuilder::onCanvasModelAboutToDelete() { saveUndoState(); }
+
+void ModelBuilder::onCanvasNodeClicked(const int tag) {
+    const auto it = model.getNodePool().find(tag);
+    if(it == model.getNodePool().end()) return;
+
+    const auto was_highlighted = it->second.highlighted;
+    resetHighlightState();
+
+    if(!was_highlighted) {
+        const auto text = QString::number(tag);
+        {
+            const QSignalBlocker blocker(ui->box_node);
+            const auto index = ui->box_node->findText(text);
+            if(index >= 0) ui->box_node->setCurrentIndex(index);
+        }
+        highlightNodeA(text);
+    }
+
+    ui->canvas->repaint();
+}
+
+void ModelBuilder::onCanvasElementClicked(const int tag) {
+    const auto it = model.getElementPool().find(tag);
+    if(it == model.getElementPool().end()) return;
+
+    const auto was_highlighted = it->second.highlighted;
+    resetHighlightState();
+
+    if(!was_highlighted) {
+        const auto text = QString::number(tag);
+        {
+            const QSignalBlocker blocker(ui->box_element);
+            const auto index = ui->box_element->findText(text);
+            if(index >= 0) ui->box_element->setCurrentIndex(index);
+        }
+        highlightElementA(text);
+        on_box_element_currentTextChanged(text);
+        on_box_element_textHighlighted(text);
+    }
+
+    ui->canvas->repaint();
+}
+
+void ModelBuilder::onCanvasSelectionCleared() {
+    resetHighlightState();
+    ui->canvas->repaint();
+}
 
 void ModelBuilder::saveUndoState() { undo_stack.append(model); }
 
