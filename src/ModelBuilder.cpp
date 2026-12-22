@@ -34,14 +34,30 @@ ModelBuilder::ModelBuilder(QWidget* parent)
     ui->canvas->setModel(&model);
 
     connect(ui->canvas, &ModelRenderer::modelChanged, this, &ModelBuilder::onCanvasModelChanged);
+    connect(ui->canvas, &ModelRenderer::modelAboutToDelete, this, &ModelBuilder::onCanvasModelAboutToDelete);
+
+    updateUndoAction();
 }
 
 void ModelBuilder::onCanvasModelChanged() {
     updateNodeList();
     updateElementList();
 
+    finishDeletion();
+
     saved = false;
 }
+
+void ModelBuilder::onCanvasModelAboutToDelete() { saveUndoState(); }
+
+void ModelBuilder::saveUndoState() { undo_state = model; }
+
+void ModelBuilder::finishDeletion() {
+    if(undo_state && model.getRevision() == undo_state->getRevision()) undo_state.reset();
+    updateUndoAction();
+}
+
+void ModelBuilder::updateUndoAction() const { ui->actionUndo_last_deletion->setEnabled(undo_state.has_value()); }
 
 ModelBuilder::~ModelBuilder() { delete ui; }
 
@@ -172,6 +188,26 @@ void ModelBuilder::saveScreenshot() {
             }
         }
     }
+}
+
+void ModelBuilder::undoLastDeletion() {
+    if(!undo_state) return;
+
+    model = *undo_state;
+    undo_state.reset();
+
+    updateNodeList();
+    updateFrameSectionList();
+    updateWallSectionList();
+    updateElementList();
+
+    ui->input_node_tag->setValue(model.getNextNodeTag());
+    ui->input_element_tag->setValue(model.getNextElementTag());
+    ui->label_section_info->clear();
+    ui->label_section_info_2->clear();
+
+    saved = false;
+    updateUndoAction();
 }
 
 void ModelBuilder::showAbout() {
@@ -465,8 +501,11 @@ void ModelBuilder::on_button_split_element_clicked() {
 
 void ModelBuilder::on_button_remove_wall_section_clicked() {
     const auto tag = ui->box_wall_section->currentText().toInt();
+    if(tag == 0) return;
 
+    saveUndoState();
     model.removeWallSection(tag);
+    finishDeletion();
 
     updateWallSectionList();
 
@@ -475,8 +514,11 @@ void ModelBuilder::on_button_remove_wall_section_clicked() {
 
 void ModelBuilder::on_button_remove_frame_section_clicked() {
     const auto tag = ui->box_frame_section->currentText().toInt();
+    if(tag == 0) return;
 
+    saveUndoState();
     model.removeFrameSection(tag);
+    finishDeletion();
 
     updateFrameSectionList();
 
@@ -485,8 +527,11 @@ void ModelBuilder::on_button_remove_frame_section_clicked() {
 
 void ModelBuilder::on_button_remove_element_clicked() {
     const auto tag = ui->box_element->currentText().toInt();
+    if(tag == 0) return;
 
+    saveUndoState();
     model.removeElement(tag);
+    finishDeletion();
 
     updateElementList();
 
@@ -494,7 +539,9 @@ void ModelBuilder::on_button_remove_element_clicked() {
 }
 
 void ModelBuilder::on_button_remove_all_element_clicked() {
+    saveUndoState();
     model.removeElement();
+    finishDeletion();
 
     ui->input_element_tag->setValue(1);
     updateElementList();
@@ -506,9 +553,19 @@ void ModelBuilder::on_button_modify_node_clicked() {
     const auto index = ui->box_modify_type->currentIndex();
     const auto tag = ui->box_node->currentText().toInt();
 
-    if(0 == index) { model.removeNode(tag); }
+    if(0 == index) {
+        if(tag != 0) {
+            saveUndoState();
+            model.removeNode(tag);
+            finishDeletion();
+        }
+    }
     else if(1 == index || 2 == index) {
-        for(const auto& I : highlighted_group) model.removeNode(I);
+        if(!highlighted_group.isEmpty()) {
+            saveUndoState();
+            for(const auto& I : highlighted_group) model.removeNode(I);
+            finishDeletion();
+        }
     }
     else if(3 == index) {
         const auto a = ui->input_modify_node_a->text().toFloat();
@@ -749,6 +806,7 @@ void ModelBuilder::on_button_add_frame_section_clicked() {
 
 void ModelBuilder::on_reset_model_clicked() {
     model = Database();
+    undo_state.reset();
 
     updateNodeList();
     updateElementList();
@@ -763,6 +821,8 @@ void ModelBuilder::on_reset_model_clicked() {
     ui->label_section_info_2->clear();
 
     ui->canvas->resetView();
+
+    updateUndoAction();
 
     saved = false;
 }

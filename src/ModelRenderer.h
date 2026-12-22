@@ -37,6 +37,7 @@ public:
 
 signals:
     void modelChanged();
+    void modelAboutToDelete();
 
 public slots:
     void resetView();

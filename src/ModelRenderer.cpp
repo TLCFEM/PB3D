@@ -1629,6 +1629,7 @@ void ModelRenderer::showContextMenu(const QPoint& pos, const PickedObject& picke
 
     if(menu.exec(mapToGlobal(pos)) != delete_action) return;
 
+    emit modelAboutToDelete();
     const auto removed = is_node ? model_ptr->removeNode(picked.tag) : model_ptr->removeElement(picked.tag);
     if(!removed) return;
 

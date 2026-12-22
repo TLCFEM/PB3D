@@ -21,6 +21,7 @@
 #include <Database.h>
 #include <QMainWindow>
 #include <QProcess>
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 
@@ -51,6 +52,7 @@ public slots:
     void openFile();
     void writeOutput();
     void saveScreenshot();
+    void undoLastDeletion();
 
 private slots:
     void on_box_element_currentTextChanged(const QString&);
@@ -100,10 +102,13 @@ private slots:
     void on_button_select_clicked();
     void on_button_run_clicked();
     void onCanvasModelChanged();
+    void onCanvasModelAboutToDelete();
 
 private:
     Ui::ModelBuilder* ui;
     Database model;
+
+    std::optional<Database> undo_state;
 
     QVector<int> highlighted_node = QVector<int>(4, 0);
     QVector<int> highlighted_group = QVector<int>();
@@ -115,6 +120,10 @@ private:
     void updateElementList() const;
 
     void updateAnalysisSetting() const;
+
+    void saveUndoState();
+    void finishDeletion();
+    void updateUndoAction() const;
 
     QString saved_file_name;
     bool saved = false;

@@ -3001,6 +3001,8 @@
     <property name="title">
      <string>Edit</string>
     </property>
+    <addaction name="actionUndo_last_deletion"/>
+    <addaction name="separator"/>
     <addaction name="actionSave_screenshot"/>
    </widget>
    <addaction name="menuFile"/>
@@ -3018,6 +3020,9 @@
   <action name="actionAbout">
    <property name="text">
     <string>About</string>
+   </property>
+   <property name="shortcut">
+    <string>F1</string>
    </property>
   </action>
   <action name="actionSave">
@@ -3039,6 +3044,17 @@
   <action name="actionSave_screenshot">
    <property name="text">
     <string>Save Screenshot</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Shift+S</string>
+   </property>
+  </action>
+  <action name="actionUndo_last_deletion">
+   <property name="text">
+    <string>Undo Last Deletion</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Z</string>
    </property>
   </action>
  </widget>
@@ -4005,6 +4021,22 @@
     </hint>
    </hints>
   </connection>
+  <connection>
+   <sender>actionUndo_last_deletion</sender>
+   <signal>triggered()</signal>
+   <receiver>ModelBuilder</receiver>
+   <slot>undoLastDeletion()</slot>
+   <hints>
+    <hint type="sourcelabel">
+     <x>-1</x>
+     <y>-1</y>
+    </hint>
+    <hint type="destinationlabel">
+     <x>599</x>
+     <y>449</y>
+    </hint>
+   </hints>
+  </connection>
  </connections>
  <slots>
   <slot>addNode()</slot>
@@ -4035,5 +4067,6 @@
   <slot>clearBC()</slot>
   <slot>clearLoad()</slot>
   <slot>saveScreenshot()</slot>
+  <slot>undoLastDeletion()</slot>
  </slots>
 </ui>
