@@ -13,3 +13,4 @@ core/fortran/pb3d-solver-fortran.exe
 core/fortran/*.mod
 core/fortran/*.o
 *.u2d
+PB3D.CORE
