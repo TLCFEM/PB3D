@@ -23,6 +23,8 @@
 
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -52,6 +54,22 @@ namespace {
     }
 
     void warn(QWidget* parent, const QString& text) { QMessageBox::warning(parent, QObject::tr("Invalid input"), text); }
+
+    QString format_elapsed(const qint64 milliseconds) {
+        const auto seconds = milliseconds / 1000;
+        if(seconds < 60) return QStringLiteral("%1.%2 s").arg(seconds).arg((milliseconds % 1000) / 100);
+        return QStringLiteral("%1 min %2 s").arg(seconds / 60).arg(seconds % 60);
+    }
+
+    QString last_output_line(const QString& output) {
+        const auto lines = output.split(QLatin1Char('\n'));
+        for(auto it = lines.crbegin(); it != lines.crend(); ++it) {
+            const auto line = it->trimmed();
+            if(line.isEmpty()) continue;
+            return line.size() > 240 ? line.left(237) + QStringLiteral("...") : line;
+        }
+        return {};
+    }
 } // namespace
 
 ModelBuilder::ModelBuilder(QWidget* parent)
@@ -76,6 +94,15 @@ ModelBuilder::ModelBuilder(QWidget* parent)
     connect(ui->canvas, &ModelRenderer::elementClicked, this, &ModelBuilder::onCanvasElementClicked);
     connect(ui->canvas, &ModelRenderer::selectionCleared, this, &ModelBuilder::onCanvasSelectionCleared);
 
+    connect(&solver_process, &QProcess::readyReadStandardOutput, this, &ModelBuilder::onSolverOutputReady);
+    connect(&solver_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &ModelBuilder::onSolverFinished);
+    connect(&solver_process, &QProcess::errorOccurred, this, &ModelBuilder::onSolverError);
+    connect(&solver_timer, &QTimer::timeout, this, &ModelBuilder::updateSolverElapsed);
+    solver_process.setProcessChannelMode(QProcess::MergedChannels);
+    solver_timer.setInterval(100);
+    ui->label_solver_status->setStyleSheet(QStringLiteral("font-weight: 600;"));
+    resetSolverStatus();
+
     updateAnalysisSetting();
     refreshModelView();
     updateUndoAction();
@@ -87,6 +114,21 @@ void ModelBuilder::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
+
+    if(solver_process.state() != QProcess::NotRunning) {
+        const auto choice = QMessageBox::question(this, tr("Solver running"), tr("The solver is still running. Stop it and close PB3D?"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if(choice != QMessageBox::Yes) {
+            event->ignore();
+            return;
+        }
+        solver_timer.stop();
+        solver_process.terminate();
+        if(!solver_process.waitForFinished(2000)) {
+            solver_process.kill();
+            solver_process.waitForFinished(2000);
+        }
+    }
+
     event->accept();
 }
 
@@ -213,6 +255,110 @@ void ModelBuilder::onCanvasSelectionCleared() {
     ui->canvas->repaint();
 }
 
+void ModelBuilder::resetSolverStatus() {
+    if(solver_process.state() != QProcess::NotRunning) return;
+
+    solver_timer.stop();
+    solver_elapsed.invalidate();
+    solver_output.clear();
+    solver_result_directory.clear();
+    solver_start_ms = 0;
+
+    ui->label_solver_status->setText(tr("Ready to run"));
+    ui->label_solver_elapsed->setText(tr("0.0 s"));
+    ui->label_solver_results->setText(tr("No results yet"));
+    ui->progress_solver->setRange(0, 1);
+    ui->progress_solver->setValue(0);
+    ui->button_run->setText(tr("Run"));
+    ui->button_run->setEnabled(true);
+    ui->button_select->setEnabled(true);
+}
+
+QStringList ModelBuilder::solverResultFiles(const QString& directory, const qint64 since_ms) const {
+    QStringList files;
+    const QStringList names{
+        QStringLiteral("PB3D-PLOT.OUT"),
+        QStringLiteral("PB3D-CHECK.OUT"),
+        QStringLiteral("PB3D-WALLS.OUT"),
+        QStringLiteral("PB3D-DSP.OUT"),
+        QStringLiteral("PB3D-ACC.OUT"),
+    };
+
+    for(const auto& name : names) {
+        const QFileInfo info(QDir(directory).filePath(name));
+        if(!info.exists() || info.size() <= 0) continue;
+        if(since_ms > 0 && info.lastModified().toMSecsSinceEpoch() < since_ms - 1000) continue;
+        files.append(name);
+    }
+
+    return files;
+}
+
+void ModelBuilder::failSolver(const QString& status, const QString& detail) {
+    solver_timer.stop();
+    ui->label_solver_elapsed->setText(format_elapsed(solver_elapsed.isValid() ? solver_elapsed.elapsed() : 0));
+    ui->progress_solver->setRange(0, 1);
+    ui->progress_solver->setValue(0);
+    ui->button_run->setText(tr("Run"));
+    ui->button_run->setEnabled(true);
+    ui->button_select->setEnabled(true);
+    ui->label_solver_status->setText(status);
+    ui->label_solver_results->setText(detail.isEmpty() ? tr("No results are ready.") : tr("No results are ready.\n%1").arg(detail));
+}
+
+void ModelBuilder::finishSolver(const int exit_code, const QProcess::ExitStatus exit_status) {
+    solver_timer.stop();
+    solver_output += QString::fromLocal8Bit(solver_process.readAllStandardOutput());
+    solver_output += QString::fromLocal8Bit(solver_process.readAllStandardError());
+    if(solver_output.size() > 32768) solver_output = solver_output.right(32768);
+
+    ui->label_solver_elapsed->setText(format_elapsed(solver_elapsed.isValid() ? solver_elapsed.elapsed() : 0));
+    ui->progress_solver->setRange(0, 1);
+    ui->button_run->setText(tr("Run"));
+    ui->button_run->setEnabled(true);
+    ui->button_select->setEnabled(true);
+
+    const auto stopped = solver_output.contains(QStringLiteral("PROGRAM STOPS")) || solver_output.contains(QStringLiteral("NO SOLUTION HAS BEEN ACHIEVED"));
+    if(exit_status == QProcess::NormalExit && exit_code == 0 && !stopped) {
+        const auto files = solverResultFiles(solver_result_directory, solver_start_ms);
+        ui->progress_solver->setValue(1);
+        if(files.isEmpty()) {
+            ui->label_solver_status->setText(tr("Solver finished"));
+            ui->label_solver_results->setText(tr("No result files were found in\n%1").arg(QDir::toNativeSeparators(solver_result_directory)));
+        }
+        else {
+            ui->label_solver_status->setText(tr("Solver finished - results are ready"));
+            ui->label_solver_results->setText(tr("%1\n%2").arg(files.join(QStringLiteral(", ")), QDir::toNativeSeparators(solver_result_directory)));
+        }
+        return;
+    }
+
+    ui->progress_solver->setValue(0);
+    if(exit_status == QProcess::CrashExit)
+        ui->label_solver_status->setText(tr("Solver failed - process crashed"));
+    else if(exit_code != 0)
+        ui->label_solver_status->setText(tr("Solver failed - exit code %1").arg(exit_code));
+    else
+        ui->label_solver_status->setText(tr("Solver stopped before completion"));
+
+    const auto detail = last_output_line(solver_output);
+    ui->label_solver_results->setText(detail.isEmpty() ? tr("No results are ready.") : tr("No results are ready.\n%1").arg(detail));
+}
+
+void ModelBuilder::onSolverOutputReady() {
+    solver_output += QString::fromLocal8Bit(solver_process.readAllStandardOutput());
+    solver_output += QString::fromLocal8Bit(solver_process.readAllStandardError());
+    if(solver_output.size() > 65536) solver_output = solver_output.right(32768);
+}
+
+void ModelBuilder::onSolverFinished(const int exit_code, const QProcess::ExitStatus exit_status) { finishSolver(exit_code, exit_status); }
+
+void ModelBuilder::onSolverError(const QProcess::ProcessError error) {
+    if(error == QProcess::FailedToStart) failSolver(tr("Failed to start solver"), solver_process.errorString());
+}
+
+void ModelBuilder::updateSolverElapsed() { ui->label_solver_elapsed->setText(format_elapsed(solver_elapsed.elapsed())); }
+
 void ModelBuilder::saveUndoState() { undo_stack.append(model); }
 
 void ModelBuilder::finishDeletion() {
@@ -222,7 +368,14 @@ void ModelBuilder::finishDeletion() {
 
 void ModelBuilder::updateUndoAction() const { ui->actionUndo_last_deletion->setEnabled(!undo_stack.isEmpty()); }
 
-ModelBuilder::~ModelBuilder() { delete ui; }
+ModelBuilder::~ModelBuilder() {
+    if(solver_process.state() != QProcess::NotRunning) {
+        solver_timer.stop();
+        solver_process.kill();
+        solver_process.waitForFinished(2000);
+    }
+    delete ui;
+}
 
 void ModelBuilder::highlightNode(const QString& text, const int index) {
     const auto tag = text.toInt();
@@ -352,6 +505,7 @@ void ModelBuilder::writeOutput() {
     saved_file_name = path;
     saved = true;
     updateWindowTitle();
+    resetSolverStatus();
     ui->canvas->repaint();
 }
 
@@ -467,6 +621,7 @@ void ModelBuilder::openFile() {
     ui->canvas->resetView();
     updateUndoAction();
     updateWindowTitle();
+    resetSolverStatus();
 }
 
 void ModelBuilder::updateNodeList() const {
@@ -1208,6 +1363,7 @@ void ModelBuilder::on_reset_model_clicked() {
     saved = true;
     updateUndoAction();
     updateWindowTitle();
+    resetSolverStatus();
 }
 
 void ModelBuilder::on_box_element_type_currentTextChanged(const QString& F) {
@@ -1566,8 +1722,25 @@ void ModelBuilder::on_button_run_clicked() {
         if(!saved || saved_file_name.isEmpty()) return;
     }
 
-    const QFileInfo file(saved_file_name);
+    if(solver_process.state() != QProcess::NotRunning) return;
 
-    if(!QProcess::startDetached(path, QStringList{file.fileName(), file.absolutePath()}))
-        QMessageBox::critical(this, tr("Error"), tr("Failed to start the analysis executable."));
+    const QFileInfo file(saved_file_name);
+    const auto model_directory = file.absolutePath();
+
+    solver_result_directory = model_directory;
+    solver_start_ms = QDateTime::currentMSecsSinceEpoch();
+    solver_output.clear();
+    solver_elapsed.start();
+    solver_timer.start();
+
+    ui->label_solver_status->setText(tr("Solver is running..."));
+    ui->label_solver_elapsed->setText(tr("0.0 s"));
+    ui->label_solver_results->setText(tr("Waiting for the solver to finish..."));
+    ui->progress_solver->setRange(0, 0);
+    ui->button_run->setText(tr("Running..."));
+    ui->button_run->setEnabled(false);
+    ui->button_select->setEnabled(false);
+
+    solver_process.setWorkingDirectory(model_directory);
+    solver_process.start(path, QStringList{file.fileName(), file.absolutePath()});
 }

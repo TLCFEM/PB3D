@@ -72,7 +72,7 @@ A similar logic is used to define boundary conditions and loads/masses.
 
 ### Run Analysis
 
-To perform the analysis, select the executable via `Select EXE`, save the model and click `Run`. If an analysis executable (`pb3d-solver-fortran` or `pb3d-solver-cpp`, with `.exe` on Windows) is placed under the folder that contains the GUI application, there is no need to explicitly `Select EXE`, one can directly click `Run`.
+To perform the analysis, select the executable via `Select EXE`, save the model and click `Run`. If an analysis executable (`pb3d-solver-fortran` or `pb3d-solver-cpp`, with `.exe` on Windows) is placed under the folder that contains the GUI application, there is no need to explicitly `Select EXE`, one can directly click `Run`. The `Solver Status` panel below the `Run` controls shows whether the solver is running, how long it has been running, and whether it has finished with the result files ready.
 
 Whenever the model is changed, please remember to save the model to the new file.
 

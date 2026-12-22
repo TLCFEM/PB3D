@@ -19,8 +19,11 @@
 #define MODELBUILDER_H
 
 #include <Database.h>
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QProcess>
+#include <QStringList>
+#include <QTimer>
 #include <QVector>
 
 QT_BEGIN_NAMESPACE
@@ -107,6 +110,10 @@ private slots:
     void on_check_accy_clicked(bool);
     void on_button_select_clicked();
     void on_button_run_clicked();
+    void onSolverOutputReady();
+    void onSolverFinished(int, QProcess::ExitStatus);
+    void onSolverError(QProcess::ProcessError);
+    void updateSolverElapsed();
     void onCanvasModelChanged();
     void onCanvasModelAboutToDelete();
     void onCanvasNodeClicked(int);
@@ -131,6 +138,10 @@ private:
     void updateAnalysisSetting() const;
     void refreshModelView();
     void resetHighlightState();
+    void resetSolverStatus();
+    void finishSolver(int, QProcess::ExitStatus);
+    void failSolver(const QString&, const QString&);
+    QStringList solverResultFiles(const QString&, qint64) const;
     void updateWindowTitle();
     void markDirty();
     bool maybeSaveChanges();
@@ -139,6 +150,13 @@ private:
     void saveUndoState();
     void finishDeletion();
     void updateUndoAction() const;
+
+    QProcess solver_process;
+    QTimer solver_timer;
+    QElapsedTimer solver_elapsed;
+    QString solver_output;
+    QString solver_result_directory;
+    qint64 solver_start_ms = 0;
 
     QString saved_file_name;
     bool saved = true;

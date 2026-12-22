@@ -6,6 +6,7 @@
 - A C++20 analysis core alongside the original Fortran core, with OpenMP support and CMake builds.
 - A right-click context menu in the 3D view, left-click selection highlighting, multi-level undo for deletions, and menu shortcuts.
 - Configurable UI scaling (50%–300%) for high-DPI displays, saved between sessions.
+- Live solver status in the Analysis tab showing running state, elapsed time, and ready result files.
 - Grid, BC, and Load visibility toggles in the Settings tab.
 - GitLab CI/CD build jobs and automatic mirror syncing to GitLab and Codeberg.
 
