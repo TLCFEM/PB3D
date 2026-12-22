@@ -14,13 +14,15 @@ int main(int argc, char** argv) {
         if(argc < 2) {
             std::cout << " INPUT BUILDING MODEL FILE:\n";
             std::getline(std::cin, input);
-        } else {
+        }
+        else {
             input = argv[1];
         }
         const std::string history = argc > 2 ? argv[2] : "";
         pb3d::Analysis analysis(pb3d::parse(input, history));
         analysis.run();
-    } catch(const std::exception& e) {
+    }
+    catch(const std::exception& e) {
         std::cerr << std::format("\n *** {} ***\n", e.what());
         return 1;
     }
