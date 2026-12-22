@@ -1025,13 +1025,11 @@ void ModelBuilder::on_button_run_clicked() {
         const QStringList core_names{
             QStringLiteral("pb3d-solver-fortran.exe"),
             QStringLiteral("pb3d-solver-cpp.exe"),
-            QStringLiteral("PB3D.CORE.exe"),
         };
 #else
         const QStringList core_names{
             QStringLiteral("pb3d-solver-fortran"),
             QStringLiteral("pb3d-solver-cpp"),
-            QStringLiteral("PB3D.CORE"),
         };
 #endif
         for(const auto& core_name : core_names) {
