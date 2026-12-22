@@ -109,6 +109,9 @@ private:
     int m_point_mvp = -1;
     int m_point_fog_range = -1;
     int m_point_fog_color = -1;
+    int m_point_radius = -1;
+    int m_point_proj_z_scale = -1;
+    int m_point_proj_z_bias = -1;
     int m_fill_mvp = -1;
     int m_fill_fog_range = -1;
     int m_fill_fog_color = -1;

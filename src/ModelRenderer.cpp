@@ -271,24 +271,33 @@ attribute vec3 a_position;
 attribute vec3 a_color;
 
 uniform mat4 u_mvp;
+uniform float u_point_radius;
 
 varying vec3 v_color;
 varying float v_depth;
+varying float v_clip_w;
+varying float v_radius;
 
 void main() {
     vec4 clip = u_mvp * vec4(a_position, 1.0);
     gl_Position = clip;
     v_color = a_color;
     v_depth = clip.w;
+    v_clip_w = clip.w;
+    v_radius = u_point_radius * clip.w;
 }
 )";
 
 const char* ModelRenderer::pointFragmentSource = R"(#version 120
 uniform vec2 u_fog_range;
 uniform vec3 u_fog_color;
+uniform float u_proj_z_scale;
+uniform float u_proj_z_bias;
 
 varying vec3 v_color;
 varying float v_depth;
+varying float v_clip_w;
+varying float v_radius;
 
 void main() {
     vec2 p = gl_PointCoord * 2.0 - 1.0;
@@ -309,6 +318,13 @@ void main() {
     float fog = clamp((v_depth - u_fog_range.x) / max(u_fog_range.y - u_fog_range.x, 1e-4), 0.0, 1.0);
     fog = fog * fog * 0.55;
     color = mix(color, u_fog_color, fog);
+
+    // Use the depth of the front hemisphere rather than the flat sprite plane,
+    // so the ball occludes and is occluded like real spherical geometry.
+    float view_z = -v_clip_w + z * v_radius;
+    float clip_z = u_proj_z_scale * view_z + u_proj_z_bias;
+    float ndc_z = clip_z / max(v_clip_w, 1e-6);
+    gl_FragDepth = clamp(ndc_z * 0.5 + 0.5, 0.0, 1.0);
 
     float alpha = 1.0 - smoothstep(0.84, 1.0, r);
     gl_FragColor = vec4(color, alpha);
@@ -969,6 +985,9 @@ void ModelRenderer::initializeGL() {
     m_point_mvp = m_point_program->uniformLocation("u_mvp");
     m_point_fog_range = m_point_program->uniformLocation("u_fog_range");
     m_point_fog_color = m_point_program->uniformLocation("u_fog_color");
+    m_point_radius = m_point_program->uniformLocation("u_point_radius");
+    m_point_proj_z_scale = m_point_program->uniformLocation("u_proj_z_scale");
+    m_point_proj_z_bias = m_point_program->uniformLocation("u_proj_z_bias");
 
     m_fill_mvp = m_fill_program->uniformLocation("u_mvp");
     m_fill_fog_range = m_fill_program->uniformLocation("u_fog_range");
@@ -1254,20 +1273,25 @@ void ModelRenderer::paintGL() {
         draw_surface(m_beam_mesh, 1.f, .62f, bar_normal_offset, 0.f);
     }
 
-    // The remaining categories are annotation overlays. Draw order alone
-    // cannot place them over opaque geometry because the depth test uses the
-    // depth buffer written by beams and braces. Disable depth testing for
-    // this pass so masses, nodes, BCs and loads are never clipped.
-    glDisable(GL_DEPTH_TEST);
-
-    // 4. Masses, then 5. nodes so the node marker sits on top.
+    // 4. Masses, then 5. nodes so the node marker sits on top. Point sprites
+    // write their spherical surface depth in the fragment shader, so they
+    // occlude and are occluded by solid geometry like real spheres.
     m_point_program->bind();
     m_point_program->setUniformValue(m_point_mvp, current_trans);
     m_point_program->setUniformValue(m_point_fog_range, fog_range);
     m_point_program->setUniformValue(m_point_fog_color, fog_color);
 
+    const auto aspect = height() > 0 ? static_cast<float>(width()) / static_cast<float>(height()) : 1.f;
+    QMatrix4x4 projection;
+    projection.perspective(View.FOV, aspect, View.NEAR_PLANE, View.FAR_PLANE);
+    const auto proj_y = std::max(projection(1, 1), 1E-4f);
+    m_point_program->setUniformValue(m_point_proj_z_scale, projection(2, 2));
+    m_point_program->setUniformValue(m_point_proj_z_bias, projection(2, 3));
+
     const auto draw_points = [&](MeshBuffer& buffer, const float point_size) {
         if(buffer.count <= 0) return;
+
+        m_point_program->setUniformValue(m_point_radius, point_size / std::max(1.f, viewport_h * proj_y));
 
         buffer.vertices.bind();
         glEnableVertexAttribArray(0);
@@ -1281,8 +1305,15 @@ void ModelRenderer::paintGL() {
         buffer.vertices.release();
     };
 
+    // Masses participate in depth testing but do not write depth, so they
+    // cannot hide the node marker drawn at the same position.
+    glDepthMask(GL_FALSE);
     draw_points(m_mass_points, std::max(1.f, std::max(Size.MASS, 0.f) * scale));
+    glDepthMask(GL_TRUE);
     draw_points(m_node_points, std::max(1.f, std::max(Size.PT, 0.f) * scale));
+
+    // BCs and loads remain annotation overlays so they are not clipped.
+    glDisable(GL_DEPTH_TEST);
 
     // 6. Boundary conditions
     if(m_bc_fill_mesh.count > 0) {
