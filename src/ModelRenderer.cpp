@@ -50,13 +50,14 @@ namespace {
         return true;
     }
 
-    float pointSegmentDistanceSquared(const QPointF& point, const QPointF& a, const QPointF& b) {
+    float pointSegmentDistanceSquared(const QPointF& point, const QPointF& a, const QPointF& b, float* segment_t = nullptr) {
         const auto dx = static_cast<float>(b.x() - a.x());
         const auto dy = static_cast<float>(b.y() - a.y());
         const auto px = static_cast<float>(point.x() - a.x());
         const auto py = static_cast<float>(point.y() - a.y());
         const auto length_squared = dx * dx + dy * dy;
         const auto t = length_squared > 1E-6f ? std::clamp((px * dx + py * dy) / length_squared, 0.f, 1.f) : 0.f;
+        if(segment_t) *segment_t = t;
         const auto cx = px - t * dx;
         const auto cy = py - t * dy;
         return cx * cx + cy * cy;
@@ -1477,6 +1478,7 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
         const auto& b = it_b->second.position;
         auto dist2 = 0.f;
         auto pick_radius = line_radius;
+        auto depth = 0.f;
 
         if(element.type == Database::Element::Type::Wall) {
             QVector3D p0;
@@ -1509,6 +1511,9 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
                 }
             if(!valid) continue;
 
+            depth = .25f * ((current_trans * QVector4D(p0, 1.f)).w() + (current_trans * QVector4D(p1, 1.f)).w() +
+                            (current_trans * QVector4D(p2, 1.f)).w() + (current_trans * QVector4D(p3, 1.f)).w());
+
             if(pointInQuad(click, quad)) {
                 dist2 = 0.f;
             }
@@ -1521,7 +1526,8 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
             QPointF screen_a;
             QPointF screen_b;
             if(!projectToScreen(a, screen_a) || !projectToScreen(b, screen_b)) continue;
-            dist2 = pointSegmentDistanceSquared(click, screen_a, screen_b);
+            auto segment_t = 0.f;
+            dist2 = pointSegmentDistanceSquared(click, screen_a, screen_b, &segment_t);
 
             float section_width = 0.f;
             float section_height = 0.f;
@@ -1549,12 +1555,14 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
                 }
                 pick_radius = std::max(pick_radius, screen_radius);
             }
+
+            depth = (current_trans * QVector4D(a + segment_t * (b - a), 1.f)).w();
         }
 
         if(dist2 > pick_radius * pick_radius) continue;
 
-        const auto depth = .5f * ((current_trans * QVector4D(a, 1.f)).w() + (current_trans * QVector4D(b, 1.f)).w());
-        if(dist2 < best_element_dist2 - .01f || (std::fabs(dist2 - best_element_dist2) <= .01f && depth < best_element_depth)) {
+        // Prefer the frontmost element when several overlap on screen.
+        if(depth < best_element_depth - 1E-4f || (std::fabs(depth - best_element_depth) <= 1E-4f && dist2 < best_element_dist2)) {
             best_element_dist2 = dist2;
             best_element_depth = depth;
             best_element_tag = tag;

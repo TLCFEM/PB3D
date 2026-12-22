@@ -20,4 +20,5 @@
 - Saving and loading are more reliable, with validation, atomic saves, and unsaved-change prompts.
 - Deleting nodes now also removes dependent elements.
 - Improved model input validation, numeric handling, and rendering consistency.
+- Clicking overlapping elements now selects the frontmost one, and undoing a deletion clears stale highlight colours.
 - Fixed example wall and accelerogram headers.

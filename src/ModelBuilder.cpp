@@ -379,6 +379,11 @@ void ModelBuilder::undoLastDeletion() {
     auto snapshot = undo_stack.takeLast();
     model.replaceWith(std::move(snapshot));
 
+    // Snapshots can carry the highlight flag of an object that was selected
+    // when it was deleted. Restored objects should use their normal colour.
+    for(const auto tag : model.getNodeTag()) model.highlight<Database::Node>(tag, false);
+    for(const auto tag : model.getElementTag()) model.highlight<Database::Element>(tag, false);
+
     resetHighlightState();
     refreshModelView();
 
