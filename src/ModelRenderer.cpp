@@ -60,6 +60,92 @@ namespace {
         const auto cy = py - t * dy;
         return cx * cx + cy * cy;
     }
+
+    bool computeBeamFrame(const QVector3D& a, const QVector3D& b, QVector3D& axis, QVector3D& side, QVector3D& vertical) {
+        const auto delta = b - a;
+        const auto length = delta.length();
+        if(length < 1E-6f) return false;
+
+        axis = delta / length;
+        const auto up = QVector3D(0.f, 0.f, 1.f);
+        side = std::fabs(QVector3D::dotProduct(axis, up)) > .99f ? QVector3D::crossProduct(QVector3D(0.f, 1.f, 0.f), axis) : QVector3D::crossProduct(up, axis);
+        if(side.lengthSquared() < 1E-12f) return false;
+        side.normalize();
+
+        vertical = QVector3D::crossProduct(axis, side);
+        if(vertical.lengthSquared() < 1E-12f) return false;
+        vertical.normalize();
+
+        return true;
+    }
+
+    bool getFrameSectionSize(const Database* model, const int section_tag, float& width, float& height) {
+        if(!model) return false;
+
+        const auto& section_pool = model->getFrameSectionPool();
+        const auto it = section_pool.find(section_tag);
+        if(it == section_pool.end() || it->second.parameter.size() < 4) return false;
+
+        width = static_cast<float>(it->second.parameter.at(2));
+        height = static_cast<float>(it->second.parameter.at(3));
+        return std::isfinite(width) && std::isfinite(height) && width > 1E-6f && height > 1E-6f;
+    }
+
+    void appendBar(std::vector<GLfloat>& verts, const QVector3D& a, const QVector3D& b, const float width, const float height, const QColor& color) {
+        QVector3D axis;
+        QVector3D side;
+        QVector3D vertical;
+        if(!computeBeamFrame(a, b, axis, side, vertical)) return;
+
+        const auto half_width = .5f * width;
+        const auto half_height = .5f * height;
+        const std::array<QVector3D, 4> offsets = {
+            -side * half_width - vertical * half_height,
+            side * half_width - vertical * half_height,
+            side * half_width + vertical * half_height,
+            -side * half_width + vertical * half_height,
+        };
+
+        std::array<QVector3D, 4> start;
+        std::array<QVector3D, 4> end;
+        for(auto i = 0; i < 4; ++i) {
+            start.at(i) = a + offsets.at(i);
+            end.at(i) = b + offsets.at(i);
+        }
+
+        const auto light = QVector3D(-.45f, .60f, .75f).normalized();
+        const auto append_face = [&](const QVector3D& p0, const QVector3D& p1, const QVector3D& p2, const QVector3D& p3) {
+            const auto normal = QVector3D::crossProduct(p1 - p0, p3 - p0);
+            if(normal.lengthSquared() < 1E-12f) return;
+
+            const auto shade = .68f + .32f * std::fabs(QVector3D::dotProduct(normal.normalized(), light));
+            const auto r = static_cast<float>(color.redF()) * shade;
+            const auto g = static_cast<float>(color.greenF()) * shade;
+            const auto bl = static_cast<float>(color.blueF()) * shade;
+            const auto push = [&](const QVector3D& point) {
+                verts.emplace_back(point.x());
+                verts.emplace_back(point.y());
+                verts.emplace_back(point.z());
+                verts.emplace_back(r);
+                verts.emplace_back(g);
+                verts.emplace_back(bl);
+            };
+
+            push(p0);
+            push(p1);
+            push(p2);
+            push(p0);
+            push(p2);
+            push(p3);
+        };
+
+        append_face(start.at(0), start.at(3), end.at(3), end.at(0));
+        append_face(start.at(1), start.at(2), end.at(2), end.at(1));
+        append_face(start.at(0), start.at(1), end.at(1), end.at(0));
+        append_face(start.at(3), start.at(2), end.at(2), end.at(3));
+        append_face(start.at(0), start.at(1), start.at(2), start.at(3));
+        append_face(end.at(0), end.at(1), end.at(2), end.at(3));
+    }
 } // namespace
 
 const char* ModelRenderer::tubeVertexSource = R"(#version 120
@@ -358,7 +444,7 @@ void ModelRenderer::rebuildCache() {
 
     std::vector<GLfloat> grid_verts, axis_verts, element_verts, bc_verts, load_verts;
     std::vector<GLuint> grid_idx, axis_idx, element_idx, bc_idx, load_idx;
-    std::vector<GLfloat> bc_fill_verts, wall_verts, node_verts, mass_verts;
+    std::vector<GLfloat> bc_fill_verts, bar_verts, wall_verts, node_verts, mass_verts;
 
     const auto append_tube = [](std::vector<GLfloat>& verts, std::vector<GLuint>& indices, const QVector3D& a, const QVector3D& b, const QColor& color, const float brightness = 1.f) {
         if((b - a).lengthSquared() < static_cast<float>(1E-12)) return;
@@ -471,6 +557,7 @@ void ModelRenderer::rebuildCache() {
     // Elements
     element_verts.reserve(element_pool.size() * 44);
     element_idx.reserve(element_pool.size() * 6);
+    bar_verts.reserve(element_pool.size() * 216);
     wall_verts.reserve(element_pool.size() * 36);
 
     for(const auto& [fst, snd] : element_pool) {
@@ -491,10 +578,19 @@ void ModelRenderer::rebuildCache() {
         else if(snd.type == Database::Element::Type::Brace)
             color = Color.BRACE;
 
-        if(snd.type == Database::Element::Type::Wall)
+        if(snd.type == Database::Element::Type::Wall) {
             append_wall_panel(it_a->second.position, it_b->second.position, snd.orient, color);
-        else
-            append_tube(element_verts, element_idx, it_a->second.position, it_b->second.position, color);
+            continue;
+        }
+
+        float section_width = 0.f;
+        float section_height = 0.f;
+        if(getFrameSectionSize(model_ptr, snd.section_tag, section_width, section_height)) {
+            appendBar(bar_verts, it_a->second.position, it_b->second.position, section_width, section_height, color);
+            continue;
+        }
+
+        append_tube(element_verts, element_idx, it_a->second.position, it_b->second.position, color);
     }
 
     // Boundary conditions
@@ -648,6 +744,7 @@ void ModelRenderer::rebuildCache() {
     uploadTube(m_bc_tubes, bc_verts, bc_idx);
     uploadTube(m_load_tubes, load_verts, load_idx);
     uploadMesh(m_bc_fill_mesh, bc_fill_verts);
+    uploadMesh(m_bar_mesh, bar_verts);
     uploadMesh(m_wall_mesh, wall_verts);
     uploadMesh(m_node_points, node_verts);
     uploadMesh(m_mass_points, mass_verts);
@@ -732,6 +829,7 @@ void ModelRenderer::initializeGL() {
     init_tube(m_bc_tubes);
     init_tube(m_load_tubes);
     init_mesh(m_bc_fill_mesh);
+    init_mesh(m_bar_mesh);
     init_mesh(m_wall_mesh);
     init_mesh(m_node_points);
     init_mesh(m_mass_points);
@@ -840,6 +938,25 @@ void ModelRenderer::paintGL() {
     draw_tube_buffer(m_element_tubes, line_width, true);
     if(Switch.BC) draw_tube_buffer(m_bc_tubes, line_width, true);
     if(Switch.LOAD) draw_tube_buffer(m_load_tubes, line_width, true);
+
+    // Opaque rectangular bars for frame/brace elements
+    if(m_bar_mesh.count > 0) {
+        m_fill_program->bind();
+        m_fill_program->setUniformValue(m_fill_mvp, current_trans);
+        m_fill_program->setUniformValue(m_fill_fog_range, fog_range);
+        m_fill_program->setUniformValue(m_fill_fog_color, fog_color);
+        m_fill_program->setUniformValue(m_fill_alpha, 1.f);
+
+        m_bar_mesh.vertices.bind();
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(0));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), reinterpret_cast<void*>(3 * sizeof(GLfloat)));
+        glDrawArrays(GL_TRIANGLES, 0, m_bar_mesh.count);
+        glDisableVertexAttribArray(0);
+        glDisableVertexAttribArray(1);
+        m_bar_mesh.vertices.release();
+    }
 
     // Point sprites: masses then nodes so the node marker sits on top
     m_point_program->bind();
@@ -1010,7 +1127,7 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
 
     const auto& element_pool = model_ptr->getElementPool();
     const auto line_radius = std::max(6.f, std::max(Size.LINE_WIDTH, 1.f) + 4.f);
-    auto best_element_dist2 = line_radius * line_radius;
+    auto best_element_dist2 = std::numeric_limits<float>::max();
     auto best_element_depth = std::numeric_limits<float>::max();
     auto best_element_tag = 0;
 
@@ -1027,6 +1144,7 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
         const auto& a = it_a->second.position;
         const auto& b = it_b->second.position;
         auto dist2 = 0.f;
+        auto pick_radius = line_radius;
 
         if(element.type == Database::Element::Type::Wall) {
             QVector3D p0;
@@ -1072,9 +1190,36 @@ ModelRenderer::PickedObject ModelRenderer::pickObject(const QPoint& pos) const {
             QPointF screen_b;
             if(!projectToScreen(a, screen_a) || !projectToScreen(b, screen_b)) continue;
             dist2 = pointSegmentDistanceSquared(click, screen_a, screen_b);
+
+            float section_width = 0.f;
+            float section_height = 0.f;
+            QVector3D axis;
+            QVector3D side;
+            QVector3D vertical;
+            const auto midway = .5f * (a + b);
+            QPointF midway_screen;
+            if(getFrameSectionSize(model_ptr, element.section_tag, section_width, section_height) && computeBeamFrame(a, b, axis, side, vertical) && projectToScreen(midway, midway_screen)) {
+                const auto half_width = .5f * section_width;
+                const auto half_height = .5f * section_height;
+                const std::array<QVector3D, 4> offsets = {
+                    -side * half_width - vertical * half_height,
+                    side * half_width - vertical * half_height,
+                    side * half_width + vertical * half_height,
+                    -side * half_width + vertical * half_height,
+                };
+                auto screen_radius = 0.f;
+                for(const auto& offset : offsets) {
+                    QPointF corner_screen;
+                    if(!projectToScreen(midway + offset, corner_screen)) continue;
+                    const auto dx = static_cast<float>(corner_screen.x() - midway_screen.x());
+                    const auto dy = static_cast<float>(corner_screen.y() - midway_screen.y());
+                    screen_radius = std::max(screen_radius, std::sqrt(dx * dx + dy * dy));
+                }
+                pick_radius = std::max(pick_radius, screen_radius);
+            }
         }
 
-        if(dist2 > best_element_dist2) continue;
+        if(dist2 > pick_radius * pick_radius) continue;
 
         const auto depth = .5f * ((current_trans * QVector4D(a, 1.f)).w() + (current_trans * QVector4D(b, 1.f)).w());
         if(dist2 < best_element_dist2 - .01f || (std::fabs(dist2 - best_element_dist2) <= .01f && depth < best_element_depth)) {

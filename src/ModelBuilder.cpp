@@ -522,6 +522,7 @@ void ModelBuilder::on_button_modify_node_clicked() {
     ui->input_modify_node_c->setText("");
 
     updateNodeList();
+    if(0 == index || 1 == index || 2 == index) updateElementList();
 
     saved = false;
 }

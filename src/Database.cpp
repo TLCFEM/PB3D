@@ -105,16 +105,19 @@ int Database::getNextElementTag() {
 }
 
 bool Database::removeNode(const int T) {
+    auto element_removed = false;
     auto I = element_pool.begin();
     while(I != element_pool.end()) {
-        if(I->second.encoding.count(T) > 0)
+        if(I->second.encoding.count(T) > 0) {
             I = element_pool.erase(I);
+            element_removed = true;
+        }
         else
             ++I;
     }
 
     const auto removed = 1 == node_pool.erase(T);
-    if(removed) bumpRevision();
+    if(removed || element_removed) bumpRevision();
     return removed;
 }
 
@@ -196,7 +199,9 @@ void Database::changeSection(const int ele, const int sec) {
     else if(frame_section_pool.find(sec) == frame_section_pool.end())
         return;
 
+    if(element_pool[ele].section_tag == sec) return;
     element_pool[ele].section_tag = sec;
+    bumpRevision();
 }
 
 void Database::changeUnit(const int F) { unit_system = F; }

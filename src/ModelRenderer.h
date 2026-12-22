@@ -82,6 +82,7 @@ private:
     TubeBuffer m_bc_tubes;
     TubeBuffer m_load_tubes;
     MeshBuffer m_bc_fill_mesh;
+    MeshBuffer m_bar_mesh;
     MeshBuffer m_wall_mesh;
     MeshBuffer m_node_points;
     MeshBuffer m_mass_points;
