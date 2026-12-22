@@ -21,7 +21,6 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringList>
-
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
