@@ -76,27 +76,52 @@ To perform the analysis, select the executable via `Select EXE`, save the model 
 
 Whenever the model is changed, please remember to save the model to the new file.
 
-### Build The Analysis Core
+### Build The Analysis Cores
 
-The analysis core is a Fortran program and only requires a Fortran compiler. It is built ad-hoc with `gfortran` and statically linked so that no compiler runtime libraries are required on the target machine.
+The repository is configured with CMake.  The original Fortran analysis core
+(`core/`) and the C++20 translation (`core.cpp/`) are two sub-projects of one
+top-level project; Eigen is vendored as the `extern/eigen` submodule, which
+tracks upstream `master`.
 
-On Linux or macOS:
-
-```bash
-make -C core
-```
-
-On Windows, using a WinLibs/MinGW toolchain:
-
-```powershell
-mingw32-make -C core
-```
-
-Both commands produce the analysis executable in `core/`. The compiler, options and target can be overridden, for example:
+Clone the repository with its submodule, or fetch it in an existing checkout:
 
 ```bash
-make -C core FC=gfortran FFLAGS="-O3 -std=legacy" LDFLAGS="-static"
+git clone --recurse-submodules <url>
+# or
+git submodule update --init
 ```
+
+Configure and build both cores:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+This produces `build/core/PB3D.CORE` (Fortran) and `build/core.cpp/PB3D.CORE`
+(C++), each in the subdirectory matching its sources.  Useful options:
+
+| option | effect |
+| --- | --- |
+| `-DPB3D_BUILD_FORTRAN=OFF` | skip the Fortran core |
+| `-DPB3D_BUILD_CPP=OFF` | skip the C++ core |
+| `-DPB3D_STATIC=ON` | link statically, so no compiler runtime libraries are needed on the target machine |
+| `-DPB3D_EIGEN_DIR=<dir>` | use another Eigen tree instead of `extern/eigen` |
+
+`ctest --test-dir build` runs both cores on `example/NEW.BOXHOUSE.IN` as a
+smoke test.
+
+The CMake files are formatted with `cmakefmt`, configured by `.cmakefmt.yaml`:
+
+```bash
+cmakefmt --in-place CMakeLists.txt core core.cpp
+```
+
+The Fortran target adds `-ffixed-line-length-none`.  The source needs it: the
+wall tangent stiffness is written past column 72, and a default fixed-form
+build would silently drop the tail of that statement and zero the wall bending
+stiffness.  The CMake build also compiles it with `-O2` in `Release`, which is
+what the reference outputs in `core.cpp/README.md` were compared against.
 
 ### Rendering Settings
 
