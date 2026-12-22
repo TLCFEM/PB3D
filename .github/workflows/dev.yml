@@ -106,6 +106,12 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/master')
     needs: [windows-dev, linux-dev]
     runs-on: ubuntu-24.04
+    # Rapid pushes start several release jobs at once. They all replace the
+    # assets of the same "latest" release, so serialise them instead of
+    # letting them delete and upload the same files concurrently.
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
     steps:
       - name: Download Windows Package
         uses: actions/download-artifact@v8
