@@ -107,7 +107,13 @@ sources.  Useful options:
 | `-DPB3D_BUILD_FORTRAN=OFF` | skip the Fortran core |
 | `-DPB3D_BUILD_CPP=OFF` | skip the C++ core |
 | `-DPB3D_STATIC=ON` | link statically, so no compiler runtime libraries are needed on the target machine |
+| `-DPB3D_OPENMP=OFF` | disable OpenMP and build the C++ core serially |
 | `-DPB3D_EIGEN_DIR=<dir>` | use another Eigen tree instead of `core/cpp/extern/eigen` |
+
+The C++ core uses OpenMP by default when the compiler provides it; if OpenMP
+is unavailable, or a static runtime cannot be linked with
+`-DPB3D_STATIC=ON`, it falls back to a serial build.  At run time the thread
+count follows the usual `OMP_NUM_THREADS` environment variable.
 
 `ctest --test-dir build` runs both cores on `example/NEW.BOXHOUSE.IN` as a
 smoke test.

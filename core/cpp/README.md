@@ -22,6 +22,13 @@ source tree; the Fortran core writes `build/core/fortran/pb3d-solver-fortran`.
 Add `-DPB3D_STATIC=ON` to link statically, and `-DPB3D_BUILD_FORTRAN=OFF` to
 skip the Fortran core.
 
+OpenMP is enabled by default when the compiler supports it and can be turned
+off with `-DPB3D_OPENMP=OFF`.  Without a usable OpenMP runtime (including when
+`-DPB3D_STATIC=ON` cannot find a static one) the core builds and runs
+serially.  The number of threads is controlled by `OMP_NUM_THREADS` or the
+usual OpenMP runtime settings; independent members and shear walls are solved
+in parallel while assembly and output remain deterministic.
+
 Eigen comes from the `core/cpp/extern/eigen` submodule
 (`git submodule update --init`); a system Eigen installation is used as a
 fallback when the submodule is absent, and `-DPB3D_EIGEN_DIR=<dir>` points at

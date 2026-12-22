@@ -4,6 +4,7 @@
 #include "analysis.hpp"
 #include "model.hpp"
 
+#include <format>
 #include <iostream>
 #include <string>
 
@@ -20,7 +21,7 @@ int main(int argc, char** argv) {
         pb3d::Analysis analysis(pb3d::parse(input, history));
         analysis.run();
     } catch(const std::exception& e) {
-        std::cerr << "\n *** " << e.what() << " ***\n";
+        std::cerr << std::format("\n *** {} ***\n", e.what());
         return 1;
     }
     return 0;

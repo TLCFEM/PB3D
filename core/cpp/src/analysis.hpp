@@ -70,8 +70,9 @@ private:
     // ---- per iteration / per step
     bool iterate(int ns, int ndet);
     void build(int ns, int ndet, int niter);
-    void member_residual(int jf);
-    void wall_contribution(int kc, int niter);
+    void member_residual(int jf, std::array<double, 12>& psie) const;
+    void wall_contribution(int kc, int niter, double& force, double& stiffness);
+    void apply_wall_contribution(int kc, double force, double stiffness);
     void apply_bcs();
     void finalize_step();
     void begin_step(int ns);
@@ -102,11 +103,12 @@ private:
     std::vector<std::array<std::array<double, 12>, 12>> atr_;
     std::vector<std::vector<std::array<double, 12>>> torsion_;   // [member][gauss][dof]
     std::vector<double> nn_;
+    std::vector<std::array<double, 12>> member_psi_;
 
     // walls
     std::vector<WallCtx> wctx_;
     std::vector<WallState> wstate_, wtrial_;
-    std::vector<double> fsw0_, dfsw0_;
+    std::vector<double> fsw0_, dfsw0_, wall_force_, wall_stiff_;
 
     // quadrature
     std::vector<double> egxf_, hgxf_, egyf_, hgyf_, egzf_, hgzf_;

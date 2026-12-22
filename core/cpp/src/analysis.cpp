@@ -9,8 +9,13 @@
 #include <cmath>
 #include <format>
 #include <iostream>
+#include <iterator>
 #include <numeric>
 #include <ranges>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 namespace pb3d {
 
@@ -60,7 +65,7 @@ void Analysis::setup() {
     if(m_.walls.size() > 100) throw std::runtime_error("max. total number of shear walls exceeds 100");
 
     // check file preamble
-    check_ << chars(m_.title, 100) << '\n';
+    check_ << std::format("{}\n", chars(m_.title, 100));
     check_ << "***************************************\n\n";
 
     for(auto* m : {&a_, &a0_, &ac_, &at_, &af_, &amass_}) m->setZero(neq_, neq_);
@@ -100,7 +105,14 @@ void Analysis::setup_members() {
     atr_.resize(nf);
     torsion_.resize(nf);
     nn_.assign(static_cast<std::size_t>(nf) * m_.ngxf * m_.ngyf * m_.ngzf * 12, 0.0);
+    member_psi_.resize(nf);
 
+#ifdef _OPENMP
+    const std::size_t member_work =
+        static_cast<std::size_t>(nf) * m_.ngxf * m_.ngyf * m_.ngzf;
+    const int member_threads = std::min(nf, omp_get_max_threads());
+#pragma omp parallel for schedule(static) num_threads(member_threads) if(member_threads > 1 && member_work > 2000)
+#endif
     for(int jf = 0; jf < nf; ++jf) {
         const auto& mb = m_.members[jf];
         const int sec = mb.section - 1;
@@ -188,9 +200,15 @@ void Analysis::setup_walls() {
     wstate_.assign(nw, WallState{});
     fsw0_.assign(nw, 0.0);
     dfsw0_.assign(nw, 0.0);
+    wall_force_.assign(nw, 0.0);
+    wall_stiff_.assign(nw, 0.0);
 
     check_ << "\n INDIVIDUAL SHEAR WALL INITIAL STIFFNESS:\n";
 
+#ifdef _OPENMP
+    const int wall_threads = std::min(nw, omp_get_max_threads());
+#pragma omp parallel for schedule(dynamic) num_threads(wall_threads) if(wall_threads > 1)
+#endif
     for(int kc = 0; kc < nw; ++kc) {
         const auto& w = m_.walls[kc];
         const auto& wt = m_.wall_types[w.type - 1];
@@ -219,8 +237,9 @@ void Analysis::setup_walls() {
         dfsw0_[kc] = r.force;
         wstate_[kc] = WallState{};
         wstate_[kc].stiff = dfsw0_[kc];
-        check_ << " WALL No.=" << fi(kc + 1, 3) << " INITIAL STIFFENESS=" << fe(dfsw0_[kc], 12, 4) << '\n';
     }
+    for(int kc = 0; kc < nw; ++kc)
+        check_ << std::format(" WALL No.={} INITIAL STIFFENESS={}\n", fi(kc + 1, 3), fe(dfsw0_[kc], 12, 4));
 }
 
 // ---------------------------------------------------------------------------
@@ -239,8 +258,10 @@ void Analysis::setup_mass() {
     damp_m_ = 1.5 * (m_.damp / 100.0) * omega;
     damp_k_ = 0.5 * (m_.damp / 100.0) / omega;
 
-    const auto block = "\n FUNDAMENTAL FREQUENCY = " + ff(freq_, 12, 3) + "(Hz)\n FUNDAMENTAL PERIOD = "
-                       + ff(period_, 12, 3) + " (seconds)\n DAMPING RATIO = " + ff(m_.damp, 12, 1) + " % \n\n";
+    const auto block = std::format(
+        "\n FUNDAMENTAL FREQUENCY = {}(Hz)\n FUNDAMENTAL PERIOD = {} (seconds)\n"
+        " DAMPING RATIO = {} % \n\n",
+        ff(freq_, 12, 3), ff(period_, 12, 3), ff(m_.damp, 12, 1));
     std::cout << block;
     check_ << block;
 
@@ -308,15 +329,15 @@ void Analysis::setup_loading() {
         }
         difam = std::max(difam, dmax);
         if(k == 0)
-            std::cout << "\n PEAK X-ACCELERATION =" << fe(pk, 12, 4) << " (g)\n";
+            std::cout << std::format("\n PEAK X-ACCELERATION ={} (g)\n", fe(pk, 12, 4));
         else
-            std::cout << " PEAK Y-ACCELERATION =" << fe(pk, 12, 4) << " (g)\n\n";
+            std::cout << std::format(" PEAK Y-ACCELERATION ={} (g)\n\n", fe(pk, 12, 4));
     }
 
     for(auto& v : ax) v *= ga_;
     for(auto& v : ay) v *= ga_;
 
-    std::cout << " MAX ACC STEP SIZE = " << fe(difam, 12, 4) << " (g)\n";
+    std::cout << std::format(" MAX ACC STEP SIZE = {} (g)\n", fe(difam, 12, 4));
 
     double astep = 0.2 * ga_;
     for(;;) {
@@ -361,13 +382,22 @@ void Analysis::setup_loading() {
     }
 
     nsteps_ = static_cast<int>(tim_.size());
-    std::cout << "\n NUMBER OF STEPS IN ORIGINAL ACCELEROGRAMS =" << fi(nsteps, 6)
-              << "\n NUMBER OF STEPS IN MODIFIED ACCELEROGRAMS =" << fi(nsteps_, 6) << "\n\n";
+    std::cout << std::format(
+        "\n NUMBER OF STEPS IN ORIGINAL ACCELEROGRAMS ={}\n"
+        " NUMBER OF STEPS IN MODIFIED ACCELEROGRAMS ={}\n\n",
+        fi(nsteps, 6), fi(nsteps_, 6));
 }
 
 // ---------------------------------------------------------------------------
 void Analysis::build_frame_stiffness() {
     const int nf = static_cast<int>(m_.members.size());
+    std::vector<std::array<double, 144>> cf_all(static_cast<std::size_t>(nf));
+#ifdef _OPENMP
+    const std::size_t member_work =
+        static_cast<std::size_t>(nf) * m_.ngxf * m_.ngyf * m_.ngzf;
+    const int member_threads = std::min(nf, omp_get_max_threads());
+#pragma omp parallel for schedule(static) num_threads(member_threads) if(member_threads > 1 && member_work > 2000)
+#endif
     for(int jf = 0; jf < nf; ++jf) {
         const double L = len_[jf], bb = bm_[jf], hh = hm_[jf], e = em_[jf];
         std::array<double, 144> cf{};
@@ -388,7 +418,13 @@ void Analysis::build_frame_stiffness() {
                 }
         for(auto& v : cf)
             if(std::abs(v) <= 1.0e-5) v = 0.0;
+        cf_all[jf] = cf;
+    }
 
+    // Scatter in the original member order so floating-point summation is
+    // unchanged when the element stiffnesses are assembled in parallel.
+    for(int jf = 0; jf < nf; ++jf) {
+        const auto& cf = cf_all[jf];
         for(int i = 0; i < 12; ++i)
             for(int j = 0; j < 12; ++j) {
                 const int gi = ((i < 6) ? ief1_[jf] : ief2_[jf]) - 1;
@@ -399,8 +435,9 @@ void Analysis::build_frame_stiffness() {
 }
 
 // ---------------------------------------------------------------------------
-void Analysis::member_residual(int jf) {
-    std::array<double, 12> xe{}, psie{};
+void Analysis::member_residual(int jf, std::array<double, 12>& psie) const {
+    psie = {};
+    std::array<double, 12> xe{};
     const int n1 = ief1_[jf], n2 = ief2_[jf];
     for(int i = 0; i < 6; ++i) {
         xe[i] = x_[(n1 - 1) * 6 + i];
@@ -426,16 +463,10 @@ void Analysis::member_residual(int jf) {
                 const double w = hgxf_[ix] * hgyf_[iy] * hgzf_[iz] * L * bb * hh / 8.0;
                 for(int i = 0; i < 12; ++i) psie[i] += s * nn(jf, ix, iy, iz, i) * w;
             }
-
-    for(int i = 0; i < 12; ++i) {
-        const int gi = ((i < 6) ? n1 : n2) - 1;
-        psi_[gi * 6 + i % 6] += psie[i];
-        rc2_[gi * 6 + i % 6] += psie[i];
-    }
 }
 
 // ---------------------------------------------------------------------------
-void Analysis::wall_contribution(int kc, int niter) {
+void Analysis::wall_contribution(int kc, int niter, double& fw, double& dfw) {
     const auto& w = m_.walls[kc];
     const auto& wt = m_.wall_types[w.type - 1];
     auto& committed = wstate_[kc];
@@ -446,7 +477,8 @@ void Analysis::wall_contribution(int kc, int niter) {
     const int gj = (w.n2 - 1) * 6 + dir;
     const double dspw = x_[gi] - x_[gj];
 
-    double fw = 0.0, dfw = 0.0;
+    fw = 0.0;
+    dfw = 0.0;
     trial = committed;
 
     if(committed.damage == 1) {
@@ -471,6 +503,13 @@ void Analysis::wall_contribution(int kc, int niter) {
     trial.drift = dspw;
     trial.force = fw;
     trial.stiff = dfw;
+}
+
+void Analysis::apply_wall_contribution(int kc, double fw, double dfw) {
+    const auto& w = m_.walls[kc];
+    const int dir = (w.orient == 1) ? 0 : 1;
+    const int gi = (w.n1 - 1) * 6 + dir;
+    const int gj = (w.n2 - 1) * 6 + dir;
 
     // the wall only couples the drift degree of freedom of its two nodes
     psi_[gi] += fw;
@@ -530,8 +569,33 @@ void Analysis::build(int /*ns*/, int /*ndet*/, int niter) {
     psi_.setZero();
     rc2_.setZero();
 
-    for(int jf = 0; jf < static_cast<int>(m_.members.size()); ++jf) member_residual(jf);
-    for(int kc = 0; kc < static_cast<int>(m_.walls.size()); ++kc) wall_contribution(kc, niter);
+    const int nf = static_cast<int>(m_.members.size());
+#ifdef _OPENMP
+    const std::size_t member_work =
+        static_cast<std::size_t>(nf) * m_.ngxf * m_.ngyf * m_.ngzf;
+    const int member_threads = std::min(nf, omp_get_max_threads());
+#pragma omp parallel for schedule(static) num_threads(member_threads) if(member_threads > 1 && member_work > 2000)
+#endif
+    for(int jf = 0; jf < nf; ++jf) member_residual(jf, member_psi_[jf]);
+    for(int jf = 0; jf < nf; ++jf) {
+        const auto& psie = member_psi_[jf];
+        const int n1 = ief1_[jf], n2 = ief2_[jf];
+        for(int i = 0; i < 12; ++i) {
+            const int gi = ((i < 6) ? n1 : n2) - 1;
+            psi_[gi * 6 + i % 6] += psie[i];
+            rc2_[gi * 6 + i % 6] += psie[i];
+        }
+    }
+
+    const int nw = static_cast<int>(m_.walls.size());
+#ifdef _OPENMP
+    const int wall_threads = std::min(nw, omp_get_max_threads());
+#pragma omp parallel for schedule(dynamic) num_threads(wall_threads) if(wall_threads > 1 && niter > 0)
+#endif
+    for(int kc = 0; kc < nw; ++kc)
+        wall_contribution(kc, niter, wall_force_[kc], wall_stiff_[kc]);
+    for(int kc = 0; kc < nw; ++kc)
+        apply_wall_contribution(kc, wall_force_[kc], wall_stiff_[kc]);
 
     if(dyn) at_ = a_;
 
@@ -649,14 +713,11 @@ void Analysis::run() {
     setup();
     write_headers();
 
-    if(m_.ndyn == 0 && m_.nload == 0)
-        std::cout << "\n ***STARTS SOLUTION:\n LOAD HISTORY HAS " << fi(nsteps_, 6)
-                  << " STEPS (Statics, Displacement Control)\n";
-    else if(m_.ndyn == 0)
-        std::cout << "\n ***STARTS SOLUTION:\n LOAD HISTORY HAS " << fi(nsteps_, 6)
-                  << " STEPS (Statics, Load Control)\n";
-    else
-        std::cout << "\n ***STARTS SOLUTION:\n LOAD HISTORY HAS " << fi(nsteps_, 6) << " STEPS (Earthquake)\n";
+    const char* kind = "Earthquake";
+    if(m_.ndyn == 0)
+        kind = (m_.nload == 0) ? "Statics, Displacement Control" : "Statics, Load Control";
+    std::cout << std::format(
+        "\n ***STARTS SOLUTION:\n LOAD HISTORY HAS {} STEPS ({})\n", fi(nsteps_, 6), kind);
 
     for(int ns = 1; ns <= nsteps_; ++ns) {
         begin_step(ns);
@@ -669,8 +730,10 @@ void Analysis::run() {
                 converged = iterate(ns, ndet);
                 if(converged) break;
                 if(++ndet > 10) {
-                    std::cout << "\n AT STEP " << fi(ns, 5) << ":\n NO SOLUTION HAS BEEN ACHIEVED AFTER "
-                              << fi(ndet - 1, 2) << " SPLITS\n *** PROGRAM STOPS ***\n\n";
+                    std::cout << std::format(
+                        "\n AT STEP {}:\n NO SOLUTION HAS BEEN ACHIEVED AFTER {} SPLITS\n"
+                        " *** PROGRAM STOPS ***\n\n",
+                        fi(ns, 5), fi(ndet - 1, 2));
                     return;
                 }
                 split_step();
@@ -716,7 +779,7 @@ void Analysis::run() {
     }
 
     const double minutes = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / 60.0 / 4.0;
-    check_ << "\n\nTIME OF CPU OPERATION WAS " << ff(minutes, 9, 2) << "  MINUTES.\n";
+    check_ << std::format("\n\nTIME OF CPU OPERATION WAS {}  MINUTES.\n", ff(minutes, 9, 2));
 }
 
 // ---------------------------------------------------------------------------
@@ -734,34 +797,37 @@ void Analysis::write_banner() {
                  "    *             Vancouver, Canada                 *\n"
                  "    *                                               *\n"
                  "    *************************************************\n\n";
-    std::cout << "\n PROBLEM TITLE:  " << chars(m_.title, 100) << "\n";
+    std::cout << std::format("\n PROBLEM TITLE:  {}\n", chars(m_.title, 100));
 }
 
 // ---------------------------------------------------------------------------
 void Analysis::write_headers() {
     const int njo = static_cast<int>(m_.nodes.size());
 
-    plot_ << fi(njo, 12) << '\n';
+    plot_ << std::format("{}\n", fi(njo, 12));
     for(int i = 0; i < njo; ++i)
-        plot_ << fi(i + 1, 12) << ld(m_.nodes[i].x) << ld(m_.nodes[i].y) << ld(m_.nodes[i].z) << '\n';
-    plot_ << fi(static_cast<long long>(m_.members.size()), 12) << '\n';
+        plot_ << std::format(
+            "{}{}{}{}\n", fi(i + 1, 12), ld(m_.nodes[i].x), ld(m_.nodes[i].y), ld(m_.nodes[i].z));
+    plot_ << std::format("{}\n", fi(static_cast<long long>(m_.members.size()), 12));
     for(const auto& mb : m_.members)
-        plot_ << fi(mb.n1, 12) << fi(mb.n2, 12) << fi(mb.type, 12) << '\n';
-    plot_ << fi(static_cast<long long>(m_.walls.size()), 12) << '\n';
-    for(const auto& w : m_.walls) plot_ << fi(w.n1, 12) << fi(w.n2, 12) << fi(w.orient, 12) << '\n';
-    plot_ << fi(nsteps_, 12) << '\n';
+        plot_ << std::format("{}{}{}\n", fi(mb.n1, 12), fi(mb.n2, 12), fi(mb.type, 12));
+    plot_ << std::format("{}\n", fi(static_cast<long long>(m_.walls.size()), 12));
+    for(const auto& w : m_.walls)
+        plot_ << std::format("{}{}{}\n", fi(w.n1, 12), fi(w.n2, 12), fi(w.orient, 12));
+    plot_ << std::format("{}\n", fi(nsteps_, 12));
 
     // displacement history header
     std::string head = " *TIME HISTORY OF DISP* ";
     std::string names = " NS/TIME RXT(kN) RYT(kN) RZT(kN) ";
-    std::string zeros = "";
+    std::string zeros;
     for(int i = 0; i < njo; ++i) {
         head += chars(" NODE", 8) + fi(i + 1, 4);
         names += chars(" UX(mm)", 8) + chars(" UY(mm)", 8);
         zeros += ff(0.0, 5, 1) + ff(0.0, 5, 1);
     }
-    dsp_ << head << '\n' << names << '\n';
-    dsp_ << ff(0.0, 5, 1) + ff(0.0, 5, 1) + ff(0.0, 5, 1) + zeros << '\n';
+    dsp_ << std::format("{}\n{}\n", head, names);
+    dsp_ << std::format(
+        "{}{}{}{}\n", ff(0.0, 5, 1), ff(0.0, 5, 1), ff(0.0, 5, 1), zeros);
 
     if(m_.ndyn == 1) {
         std::string h2 = " *TIME HISTORY OF ACC* ";
@@ -770,8 +836,9 @@ void Analysis::write_headers() {
             h2 += chars(" NODE", 8) + fi(i + 1, 4);
             n2 += chars(" AccX(g)", 8) + chars(" AccY(g)", 8);
         }
-        acc_ << h2 << '\n' << n2 << '\n';
-        acc_ << ff(0.0, 5, 1) + ff(0.0, 5, 1) + ff(0.0, 5, 1) + zeros << '\n';
+        acc_ << std::format("{}\n{}\n", h2, n2);
+        acc_ << std::format(
+            "{}{}{}{}\n", ff(0.0, 5, 1), ff(0.0, 5, 1), ff(0.0, 5, 1), zeros);
     }
 
     // wall load-drift header
@@ -781,7 +848,7 @@ void Analysis::write_headers() {
         w1 += fi(i + 1, 4) + fi(i + 1, 4) + fi(i + 1, 4);
         w2 += "  " + chars("mm", 8) + "  " + chars("KN", 8) + "  " + chars("DMG", 8);
     }
-    wallfile_ << w1 << '\n' << w2 << '\n';
+    wallfile_ << std::format("{}\n{}\n", w1, w2);
 }
 
 // ---------------------------------------------------------------------------
@@ -789,17 +856,21 @@ void Analysis::report_iteration(int ns, int ndet, int niter, bool kc1, bool kc2,
     (void)kc1;
     (void)kc2;
     (void)kc3;
-    std::cout << "\n STEP=" << fi(ns, 5) << " INTERMEDIATE CONVERGENCES=" << fi(ndett_, 3)
-              << "\n CURRENT INTERMEDIATE SPLITS= " << fi(ndet, 2) << " ITER= " << fi(niter, 2)
-              << "\n PSI1=" << fe(psi1_, 12, 5) << " PSI2=" << fe(psi2_, 12, 5)
-              << " PSU=" << fe(psu_, 12, 5) << '\n';
+    std::cout << std::format(
+        "\n STEP={} INTERMEDIATE CONVERGENCES={}\n"
+        " CURRENT INTERMEDIATE SPLITS= {} ITER= {}\n"
+        " PSI1={} PSI2={} PSU={}\n",
+        fi(ns, 5), fi(ndett_, 3), fi(ndet, 2), fi(niter, 2), fe(psi1_, 12, 5), fe(psi2_, 12, 5),
+        fe(psu_, 12, 5));
 }
 
 void Analysis::report_finished(int ns, int niter, bool kc1, bool kc2, bool kc3) const {
-    std::cout << "\n **** FINISHED STEP =" << fi(ns, 5) << " :"
-              << "\n CONVERGED AFTER" << fi(ndett_, 3) << " INTERMEDIATE CONVERGENCES"
-              << "\n ITERATIONS DURING LAST INTERMEDIATE CONVERGENCE=" << fi(niter, 3)
-              << "\n KCF=" << fi(kc1, 2) << " KCX=" << fi(kc2, 2) << " KCU=" << fi(kc3, 2) << "\n\n\n";
+    std::cout << std::format(
+        "\n **** FINISHED STEP ={} :\n"
+        " CONVERGED AFTER{} INTERMEDIATE CONVERGENCES\n"
+        " ITERATIONS DURING LAST INTERMEDIATE CONVERGENCE={}\n"
+        " KCF={} KCX={} KCU={}\n\n\n",
+        fi(ns, 5), fi(ndett_, 3), fi(niter, 3), fi(kc1, 2), fi(kc2, 2), fi(kc3, 2));
 }
 
 // ---------------------------------------------------------------------------
@@ -808,13 +879,16 @@ void Analysis::out(int ns, double t) {
     const int njo = static_cast<int>(m_.nodes.size());
 
     // ---- convergence summary and nodal displacements (unit 3)
-    if(dyn) check_ << "\n STEP=" << fi(ns, 4) << "  TIME=" << ff(t, 10, 4) << '\n';
-    else check_ << "\n STEP=" << fi(ns, 4) << '\n';
+    if(dyn)
+        check_ << std::format("\n STEP={}  TIME={}\n", fi(ns, 4), ff(t, 10, 4));
+    else
+        check_ << std::format("\n STEP={}\n", fi(ns, 4));
 
-    check_ << "\n CONVERGENCE DATA:\n PSI(initial) =" << fe(psi0_, 11, 3) << " PSI(converged) ="
-           << fe(psi1_, 11, 3) << "\n PSI2(initial)=" << fe(psi20_, 11, 3) << " PSI2(converged)="
-           << fe(psi2_, 11, 3) << "\n PSU(initial) =" << fe(psu0_, 11, 3) << " PSU(converged) ="
-           << fe(psu_, 11, 3) << '\n';
+    check_ << std::format(
+        "\n CONVERGENCE DATA:\n PSI(initial) ={} PSI(converged) ={}"
+        "\n PSI2(initial)={} PSI2(converged)={}\n PSU(initial) ={} PSU(converged) ={}\n",
+        fe(psi0_, 11, 3), fe(psi1_, 11, 3), fe(psi20_, 11, 3), fe(psi2_, 11, 3),
+        fe(psu0_, 11, 3), fe(psu_, 11, 3));
 
     check_ << "\n NODE       DX             DY             DZ\n\n";
     {
@@ -822,7 +896,8 @@ void Analysis::out(int ns, double t) {
         if(std::abs(wx) < 1.0e-10) wx = 0.0;
         if(std::abs(wy) < 1.0e-10) wy = 0.0;
         if(std::abs(wz) < 1.0e-10) wz = 0.0;
-        check_ << fi(1, 4) << fe(wx, 12, 4) << fe(wy, 12, 4) << fe(wz, 12, 4) << '\n';
+        check_ << std::format(
+            "{}{}{}{}\n", fi(1, 4), fe(wx, 12, 4), fe(wy, 12, 4), fe(wz, 12, 4));
     }
 
     // ---- reactions
@@ -839,7 +914,8 @@ void Analysis::out(int ns, double t) {
             rxt += rea[0];
             ryt += rea[1];
             rzt += rea[2];
-            check_ << fi(s.node, 4) << fe(rea[0], 12, 4) << fe(rea[1], 12, 4) << fe(rea[2], 12, 4) << '\n';
+            check_ << std::format(
+                "{}{}{}{}\n", fi(s.node, 4), fe(rea[0], 12, 4), fe(rea[1], 12, 4), fe(rea[2], 12, 4));
         }
     }
     if(std::abs(rxt) < 1.0e-10) rxt = 0.0;
@@ -847,26 +923,26 @@ void Analysis::out(int ns, double t) {
     if(std::abs(rzt) < 1.0e-10) rzt = 0.0;
 
     // ---- response histories
-    std::string row;
-    if(dyn) row = ff(t, 8, 3);
-    else row = fi(ns, 5);
-    row += ff(rxt, 12, 4) + ff(ryt, 12, 4) + ff(rzt, 12, 4);
+    std::string row = std::format(
+        "{}{}{}{}",
+        dyn ? ff(t, 8, 3) : fi(ns, 5), ff(rxt, 12, 4), ff(ryt, 12, 4), ff(rzt, 12, 4));
     for(int i = 0; i < njo; ++i) {
         double ux = x_[i * 6], uy = x_[i * 6 + 1];
         if(std::abs(ux) < 1.0e-6) ux = 0.0;
         if(std::abs(uy) < 1.0e-6) uy = 0.0;
-        row += ff(ux, 10, 3) + ff(uy, 10, 3);
+        std::format_to(std::back_inserter(row), "{}{}", ff(ux, 10, 3), ff(uy, 10, 3));
     }
     dsp_ << row << '\n';
 
     if(dyn) {
-        std::string arow = ff(t, 8, 3) + ff(rxt, 12, 4) + ff(ryt, 12, 4) + ff(rzt, 12, 4);
+        std::string arow = std::format(
+            "{}{}{}{}", ff(t, 8, 3), ff(rxt, 12, 4), ff(ryt, 12, 4), ff(rzt, 12, 4));
         for(int i = 0; i < njo; ++i) {
             double acx = acp_[i * 6] / ga_ + axx_ / ga_;
             double acy = acp_[i * 6 + 1] / ga_ + ayy_ / ga_;
             if(std::abs(acx) < 1.0e-6) acx = 0.0;
             if(std::abs(acy) < 1.0e-6) acy = 0.0;
-            arow += fe(acx, 15, 4) + fe(acy, 15, 4);
+            std::format_to(std::back_inserter(arow), "{}{}", fe(acx, 15, 4), fe(acy, 15, 4));
         }
         acc_ << arow << '\n';
     }
@@ -879,7 +955,8 @@ void Analysis::out(int ns, double t) {
         double ux = x_[i * 6], uy = x_[i * 6 + 1];
         if(std::abs(ux) < 1.0e-6) ux = 0.0;
         if(std::abs(uy) < 1.0e-6) uy = 0.0;
-        prow += ff(ux, 10, 2) + ff(uy, 10, 2) + ff(0.0, 10, 2);
+        std::format_to(
+            std::back_inserter(prow), "{}{}{}", ff(ux, 10, 2), ff(uy, 10, 2), ff(0.0, 10, 2));
     }
     plot_ << prow << '\n';
 }
@@ -887,7 +964,9 @@ void Analysis::out(int ns, double t) {
 void Analysis::write_wall_row(int ns) {
     const bool dyn = m_.ndyn == 1;
     std::string row = ff(dyn ? tim_[ns - 1] : 0.0, 10, 3);
-    for(const auto& w : wstate_) row += ff(w.drift, 12, 4) + ff(w.force, 12, 4) + fi(w.damage, 5);
+    for(const auto& w : wstate_)
+        std::format_to(
+            std::back_inserter(row), "{}{}{}", ff(w.drift, 12, 4), ff(w.force, 12, 4), fi(w.damage, 5));
     wallfile_ << row << '\n';
 }
 
