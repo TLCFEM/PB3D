@@ -574,9 +574,9 @@ void ModelRenderer::uploadMesh(MeshBuffer& buffer, const std::vector<GLfloat>& v
 void ModelRenderer::rebuildCache() {
     computeBounds(m_scene_min, m_scene_max, m_scene_radius);
 
-    std::vector<GLfloat> grid_verts, axis_verts, element_verts, bc_verts, load_verts;
-    std::vector<GLuint> grid_idx, axis_idx, element_idx, bc_idx, load_idx;
-    std::vector<GLfloat> bc_fill_verts, bar_verts, wall_verts, ground_verts, node_verts, mass_verts;
+    std::vector<GLfloat> grid_verts, axis_verts, brace_tube_verts, beam_tube_verts, bc_verts, load_verts;
+    std::vector<GLuint> grid_idx, axis_idx, brace_tube_idx, beam_tube_idx, bc_idx, load_idx;
+    std::vector<GLfloat> bc_fill_verts, brace_bar_verts, beam_bar_verts, wall_verts, ground_verts, node_verts, mass_verts;
 
     const auto append_tube = [](std::vector<GLfloat>& verts, std::vector<GLuint>& indices, const QVector3D& a, const QVector3D& b, const QColor& color, const float brightness = 1.f) {
         if((b - a).lengthSquared() < static_cast<float>(1E-12)) return;
@@ -679,9 +679,12 @@ void ModelRenderer::rebuildCache() {
     };
 
     // Elements
-    element_verts.reserve(element_pool.size() * 44);
-    element_idx.reserve(element_pool.size() * 6);
-    bar_verts.reserve(element_pool.size() * 760);
+    brace_tube_verts.reserve(element_pool.size() * 44);
+    brace_tube_idx.reserve(element_pool.size() * 6);
+    beam_tube_verts.reserve(element_pool.size() * 44);
+    beam_tube_idx.reserve(element_pool.size() * 6);
+    brace_bar_verts.reserve(element_pool.size() * 760);
+    beam_bar_verts.reserve(element_pool.size() * 760);
     wall_verts.reserve(element_pool.size() * 60);
 
     for(const auto& [fst, snd] : element_pool) {
@@ -707,6 +710,11 @@ void ModelRenderer::rebuildCache() {
             continue;
         }
 
+        const auto is_brace = snd.type == Database::Element::Type::Brace;
+        auto& tube_verts = is_brace ? brace_tube_verts : beam_tube_verts;
+        auto& tube_idx = is_brace ? brace_tube_idx : beam_tube_idx;
+        auto& bar_verts = is_brace ? brace_bar_verts : beam_bar_verts;
+
         float section_width = 0.f;
         float section_height = 0.f;
         if(getFrameSectionSize(model_ptr, snd.section_tag, section_width, section_height)) {
@@ -714,7 +722,7 @@ void ModelRenderer::rebuildCache() {
             continue;
         }
 
-        append_tube(element_verts, element_idx, it_a->second.position, it_b->second.position, color);
+        append_tube(tube_verts, tube_idx, it_a->second.position, it_b->second.position, color);
     }
 
     // Boundary conditions
@@ -887,11 +895,13 @@ void ModelRenderer::rebuildCache() {
 
     uploadTube(m_grid_tubes, grid_verts, grid_idx);
     uploadTube(m_axis_tubes, axis_verts, axis_idx);
-    uploadTube(m_element_tubes, element_verts, element_idx);
+    uploadTube(m_brace_tubes, brace_tube_verts, brace_tube_idx);
+    uploadTube(m_beam_tubes, beam_tube_verts, beam_tube_idx);
     uploadTube(m_bc_tubes, bc_verts, bc_idx);
     uploadTube(m_load_tubes, load_verts, load_idx);
     uploadMesh(m_bc_fill_mesh, bc_fill_verts);
-    uploadMesh(m_bar_mesh, bar_verts);
+    uploadMesh(m_brace_mesh, brace_bar_verts);
+    uploadMesh(m_beam_mesh, beam_bar_verts);
     uploadMesh(m_wall_mesh, wall_verts);
     uploadMesh(m_ground_mesh, ground_verts);
     uploadMesh(m_node_points, node_verts, 6);
@@ -1009,11 +1019,13 @@ void ModelRenderer::initializeGL() {
 
     init_tube(m_grid_tubes);
     init_tube(m_axis_tubes);
-    init_tube(m_element_tubes);
+    init_tube(m_brace_tubes);
+    init_tube(m_beam_tubes);
     init_tube(m_bc_tubes);
     init_tube(m_load_tubes);
     init_mesh(m_bc_fill_mesh);
-    init_mesh(m_bar_mesh);
+    init_mesh(m_brace_mesh);
+    init_mesh(m_beam_mesh);
     init_mesh(m_wall_mesh);
     init_mesh(m_ground_mesh);
     init_mesh(m_node_points);
@@ -1099,8 +1111,9 @@ void ModelRenderer::paintGL() {
             buffer.vertices.release();
         };
 
-        if(Switch.FRAME || Switch.BRACE) draw_shadow_mesh(m_bar_mesh);
         if(Switch.WALL) draw_shadow_mesh(m_wall_mesh);
+        if(Switch.BRACE) draw_shadow_mesh(m_brace_mesh);
+        if(Switch.FRAME) draw_shadow_mesh(m_beam_mesh);
 
         m_shadow_program->release();
         glEnable(GL_DITHER);
@@ -1194,7 +1207,7 @@ void ModelRenderer::paintGL() {
         buffer.vertices.release();
     };
 
-    // Tubes: grid and axes first
+    // Grid and axes form the background.
     m_tube_program->bind();
     m_tube_program->setUniformValue(m_tube_mvp, current_trans);
     m_tube_program->setUniformValue(m_tube_viewport, viewport_size);
@@ -1206,28 +1219,42 @@ void ModelRenderer::paintGL() {
     if(Switch.AXIS)
         draw_tube_buffer(m_axis_tubes, std::max(1.5f, 2.f * scale), true);
 
-    // Filled BC pads (translucent)
-    if(m_bc_fill_mesh.count > 0) {
+    // Projected shadows are blended onto the ground plane before the walls.
+    if(shadows_ready && m_ground_mesh.count > 0 && camera_world.z() > 0.f) {
         bind_fill_program();
         glDepthMask(GL_FALSE);
-        draw_surface(m_bc_fill_mesh, .58f, .12f, 0.f, 0.f);
+        draw_surface(m_ground_mesh, .24f, 0.f, 0.f, 1.f);
         glDepthMask(GL_TRUE);
     }
 
-    // Tubes: model geometry
-    m_tube_program->bind();
-    const auto line_width = std::max(Size.LINE_WIDTH, 1.f) * scale;
-    draw_tube_buffer(m_element_tubes, line_width, true);
-    if(Switch.BC) draw_tube_buffer(m_bc_tubes, line_width, true);
-    if(Switch.LOAD) draw_tube_buffer(m_load_tubes, line_width, true);
-
-    // Opaque rectangular bars for frame/brace elements
-    if(m_bar_mesh.count > 0) {
+    // 1. Walls
+    if(m_wall_mesh.count > 0) {
         bind_fill_program();
-        draw_surface(m_bar_mesh, 1.f, .62f, std::max(radius * .0015f, 1E-4f), 0.f);
+        glDepthMask(GL_FALSE);
+        draw_surface(m_wall_mesh, .26f, .32f, 0.f, 0.f);
+        glDepthMask(GL_TRUE);
     }
 
-    // Point sprites: masses then nodes so the node marker sits on top
+    const auto line_width = std::max(Size.LINE_WIDTH, 1.f) * scale;
+    const auto bar_normal_offset = std::max(radius * .0015f, 1E-4f);
+
+    // 2. Braces
+    m_tube_program->bind();
+    draw_tube_buffer(m_brace_tubes, line_width, true);
+    if(m_brace_mesh.count > 0) {
+        bind_fill_program();
+        draw_surface(m_brace_mesh, 1.f, .62f, bar_normal_offset, 0.f);
+    }
+
+    // 3. Beams
+    m_tube_program->bind();
+    draw_tube_buffer(m_beam_tubes, line_width, true);
+    if(m_beam_mesh.count > 0) {
+        bind_fill_program();
+        draw_surface(m_beam_mesh, 1.f, .62f, bar_normal_offset, 0.f);
+    }
+
+    // 4. Masses, then 5. nodes so the node marker sits on top.
     m_point_program->bind();
     m_point_program->setUniformValue(m_point_mvp, current_trans);
     m_point_program->setUniformValue(m_point_fog_range, fog_range);
@@ -1251,22 +1278,23 @@ void ModelRenderer::paintGL() {
     draw_points(m_mass_points, std::max(1.f, std::max(Size.MASS, 0.f) * scale));
     draw_points(m_node_points, std::max(1.f, std::max(Size.PT, 0.f) * scale));
 
-    // Projected shadows are blended onto the ground plane before the
-    // translucent walls are drawn on top.
-    if(shadows_ready && m_ground_mesh.count > 0 && camera_world.z() > 0.f) {
+    // 6. Boundary conditions
+    if(m_bc_fill_mesh.count > 0) {
         bind_fill_program();
         glDepthMask(GL_FALSE);
-        draw_surface(m_ground_mesh, .24f, 0.f, 0.f, 1.f);
+        draw_surface(m_bc_fill_mesh, .58f, .12f, 0.f, 0.f);
         glDepthMask(GL_TRUE);
     }
 
-    // Translucent wall panels are drawn after opaque geometry so that depth
-    // testing still hides the parts behind frames, nodes and other panels.
-    if(m_wall_mesh.count > 0) {
-        bind_fill_program();
-        glDepthMask(GL_FALSE);
-        draw_surface(m_wall_mesh, .26f, .32f, 0.f, 0.f);
-        glDepthMask(GL_TRUE);
+    if(Switch.BC) {
+        m_tube_program->bind();
+        draw_tube_buffer(m_bc_tubes, line_width, true);
+    }
+
+    // 7. Loads
+    if(Switch.LOAD) {
+        m_tube_program->bind();
+        draw_tube_buffer(m_load_tubes, line_width, true);
     }
 
     m_point_program->release();

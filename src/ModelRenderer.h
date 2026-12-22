@@ -81,11 +81,13 @@ private:
 
     TubeBuffer m_grid_tubes;
     TubeBuffer m_axis_tubes;
-    TubeBuffer m_element_tubes;
+    TubeBuffer m_brace_tubes;
+    TubeBuffer m_beam_tubes;
     TubeBuffer m_bc_tubes;
     TubeBuffer m_load_tubes;
     MeshBuffer m_bc_fill_mesh;
-    MeshBuffer m_bar_mesh;
+    MeshBuffer m_brace_mesh;
+    MeshBuffer m_beam_mesh;
     MeshBuffer m_wall_mesh;
     MeshBuffer m_ground_mesh;
     MeshBuffer m_node_points;
