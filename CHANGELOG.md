@@ -1,0 +1,22 @@
+# Changelog
+
+## Since December 2021
+
+### Added
+- A C++20 analysis core alongside the original Fortran core, with OpenMP support and CMake builds.
+- A right-click context menu in the 3D view, undo for the last deletion, and menu shortcuts.
+- Configurable UI scaling (50%–300%) for high-DPI displays, saved between sessions.
+- Grid, BC, and Load visibility toggles in the Settings tab.
+
+### Changed
+- Modernized the interface theme and 3D viewport rendering.
+- Walls are shown as translucent panels, beams as rectangular bars, and nodes/masses as depth-aware spheres.
+- Added lighting, shadows, and clearer rendering overlays to the 3D view.
+- Renamed the solvers to `pb3d-solver-fortran` and `pb3d-solver-cpp`; both are included in releases.
+- Linux releases now bundle Qt dependencies.
+
+### Fixed
+- Saving and loading are more reliable, with validation, atomic saves, and unsaved-change prompts.
+- Deleting nodes now also removes dependent elements.
+- Improved model input validation, numeric handling, and rendering consistency.
+- Fixed example wall and accelerogram headers.
