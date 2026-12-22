@@ -66,16 +66,17 @@ dense in both cases.
 ## Verification
 
 All four example decks were run against the Fortran reference built with
-`-ffixed-line-length-none`.  The five `PB3D-*.OUT` files have the same
-line count and layout as the reference for every model; the remaining
-differences are in the numbers.
+`-ffixed-line-length-none`.  For `BOXHOUSE`, `HOUSE1` and `HOUSE2` the five
+`PB3D-*.OUT` files have the same line count and layout as the reference;
+for `UBC3S` the Fortran run was stopped after 590 s, so the comparison covers
+the common prefix.  The remaining differences are in the numbers.
 
 | deck | steps | C++ | Fortran | agreement |
 | --- | --- | --- | --- | --- |
-| `NEW.BOXHOUSE.IN` | 2504 | 5.4 s | 4.9 s | matches through step ~240, first last-digit difference at step 100 |
-| `NEW.HOUSE1.IN` | 998 | 99 s | >775 steps in 120 s | early steps match to the printed digits |
-| `NEW.HOUSE2.IN` | 998 | 106 s | 142 s | first last-digit differences at step 2 (drift) and step 20 (CHECK) |
-| `NEW.UBC3S.IN` | 2504 | 358 s | 346 steps in 600 s | first last-digit difference at step 4 |
+| `NEW.BOXHOUSE.IN` | 2504 | 2.4 s | 4.9 s | same line counts; first last-digit difference at step 79 (DSP), values remain close through step ~240 |
+| `NEW.HOUSE1.IN` | 998 | 151 s | 142 s | same line counts; early steps match to the printed digits, first CHECK difference at step 25 |
+| `NEW.HOUSE2.IN` | 998 | 163 s | 146 s | same line counts; first last-digit differences at step 14 (drift) and step 20 (CHECK) |
+| `NEW.UBC3S.IN` | 2504 | 316 s | 316 steps in 590 s (timed out) | same layout over common steps; first last-digit CHECK difference at step 4 |
 
 For the long records, fewer steps than the record length are reported as
 fully converged, because the reference accepts the state and moves on to
