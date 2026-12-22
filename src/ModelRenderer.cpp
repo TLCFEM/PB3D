@@ -1254,6 +1254,12 @@ void ModelRenderer::paintGL() {
         draw_surface(m_beam_mesh, 1.f, .62f, bar_normal_offset, 0.f);
     }
 
+    // The remaining categories are annotation overlays. Draw order alone
+    // cannot place them over opaque geometry because the depth test uses the
+    // depth buffer written by beams and braces. Disable depth testing for
+    // this pass so masses, nodes, BCs and loads are never clipped.
+    glDisable(GL_DEPTH_TEST);
+
     // 4. Masses, then 5. nodes so the node marker sits on top.
     m_point_program->bind();
     m_point_program->setUniformValue(m_point_mvp, current_trans);
@@ -1296,6 +1302,8 @@ void ModelRenderer::paintGL() {
         m_tube_program->bind();
         draw_tube_buffer(m_load_tubes, line_width, true);
     }
+
+    glEnable(GL_DEPTH_TEST);
 
     m_point_program->release();
     m_fill_program->release();
