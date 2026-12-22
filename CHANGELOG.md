@@ -7,6 +7,7 @@
 - A right-click context menu in the 3D view, left-click selection highlighting, multi-level undo for deletions, and menu shortcuts.
 - Configurable UI scaling (50%–300%) for high-DPI displays, saved between sessions.
 - Grid, BC, and Load visibility toggles in the Settings tab.
+- GitLab CI/CD build jobs and automatic mirror syncing to GitLab and Codeberg.
 
 ### Changed
 - Modernized the interface theme and 3D viewport rendering.

@@ -1,0 +1,43 @@
+image: ubuntu:24.04
+
+variables:
+  DEBIAN_FRONTEND: noninteractive
+  CCACHE_DIR: $CI_PROJECT_DIR/.ccache
+  CCACHE_COMPRESS: "true"
+  CCACHE_MAXSIZE: 3G
+  GIT_SUBMODULE_STRATEGY: recursive
+
+stages:
+  - build
+
+build-cores:
+  stage: build
+  resource_group: ${CI_COMMIT_REF_SLUG}-cores
+  cache:
+    key: ccache
+    paths:
+      - .ccache
+  before_script:
+    - apt-get update && apt-get install -y build-essential ccache cmake gfortran git
+  script:
+    - ccache --zero-stats
+    - cmake -S . -B build-core -DCMAKE_BUILD_TYPE=Release -DPB3D_STATIC=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_Fortran_COMPILER_LAUNCHER=ccache
+    - cmake --build build-core --parallel "$(nproc)"
+    - ctest --test-dir build-core --output-on-failure
+    - ccache --show-stats
+
+build-gui:
+  stage: build
+  resource_group: ${CI_COMMIT_REF_SLUG}-gui
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  before_script:
+    - apt-get update && apt-get install -y build-essential libgl1-mesa-dev libglu1-mesa-dev libglut-dev qt6-base-dev qt6-svg-dev
+  script:
+    - mkdir -p build-gui
+    - cd build-gui
+    - qmake6 ../src/PB3D.pro
+    - make -j"$(nproc)"
+  artifacts:
+    paths:
+      - build-gui/PB3D
